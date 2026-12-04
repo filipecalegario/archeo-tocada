@@ -1,14 +1,15 @@
-import { Nota, Esteira, Corda, Colisao } from './fontes.js';
-import { Slider, Mola, Roleta, Termico, Gosma } from './moduladores.js';
+import { Note, Sequencer, PluckedString, Collision } from './sources.js';
+import { Slider, Spring, Wheel, Thermal, Goo } from './modulators.js';
 
-export const TIPOS = { nota: Nota, esteira: Esteira, corda: Corda, colisao: Colisao, slider: Slider, mola: Mola, roleta: Roleta, termico: Termico, gosma: Gosma };
+export const TYPES = { note: Note, sequencer: Sequencer, string: PluckedString, collision: Collision, slider: Slider, spring: Spring, wheel: Wheel, thermal: Thermal, goo: Goo };
 
-export const FAMILIAS = [
-  { nome: 'soam', tipos: ['nota', 'esteira', 'corda', 'colisao'] },
-  { nome: 'mexem', tipos: ['slider', 'mola', 'roleta', 'termico', 'gosma'] },
+// Drawer families; labels are visible text, Portuguese until the interface is translated.
+export const FAMILIES = [
+  { label: 'soam', types: ['note', 'sequencer', 'string', 'collision'] },
+  { label: 'mexem', types: ['slider', 'spring', 'wheel', 'thermal', 'goo'] },
 ];
 
-export function criar(dados) {
-  const T = TIPOS[dados.tipo];
-  return T ? new T(dados) : null;
+export function create(data) {
+  const T = TYPES[data.type];
+  return T ? new T(data) : null;
 }

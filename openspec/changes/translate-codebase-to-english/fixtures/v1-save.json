@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "musica": { "tonica": 2, "modo": "dórica", "bpm": 104 },
+  "objs": [
+    { "tipo": "esteira", "id": "est1", "gx": 1, "gy": 1, "pecas": [{ "s": 0, "r": 7 }, { "s": 3, "r": 5 }, { "s": 6, "r": 7 }, { "s": 14, "r": 2 }], "tocando": true, "dir": -1, "mult": 2, "timbre": "pele" },
+    { "tipo": "slider", "id": "sli1", "gx": 5, "gy": 1, "v": 0.2 },
+    { "tipo": "colisao", "id": "col1", "gx": 1, "gy": 5, "timbre": "corda", "visc": "mel", "tris": [{ "x": 119, "y": 83, "base": 0 }, { "x": 34, "y": 32, "base": 2 }] },
+    { "tipo": "colisao", "id": "col2", "gx": 12, "gy": 1, "timbre": "sino", "visc": "vácuo", "tris": [{ "x": 60, "y": 50, "base": 1 }] },
+    { "tipo": "roleta", "id": "rol1", "gx": 4, "gy": 5, "atrito": false },
+    { "tipo": "nota", "id": "not1", "gx": 7, "gy": 3, "grau": 0, "oitava": 0, "timbre": "tocada" },
+    { "tipo": "nota", "id": "not2", "gx": 8, "gy": 3, "grau": 1, "oitava": 1, "timbre": "sino" },
+    { "tipo": "nota", "id": "not3", "gx": 9, "gy": 3, "grau": 6, "oitava": -1, "timbre": "sopro" },
+    { "tipo": "nota", "id": "not4", "gx": 10, "gy": 3, "grau": 3, "oitava": 0, "timbre": "corda" },
+    { "tipo": "nota", "id": "not5", "gx": 11, "gy": 3, "grau": 4, "oitava": 0, "timbre": "pele" },
+    { "tipo": "termico", "id": "ter1", "gx": 7, "gy": 4 },
+    { "tipo": "mola", "id": "mol1", "gx": 9, "gy": 4, "k": 4.5, "amort": 0.04, "alcance": 7 },
+    { "tipo": "gosma", "id": "gos1", "gx": 11, "gy": 5 },
+    { "tipo": "corda", "id": "cor1", "gx": 12, "gy": 6, "material": "aço", "oitava": -1, "ponte": 3 },
+    { "tipo": "corda", "id": "cor2", "gx": 12, "gy": 7, "material": "nylon", "oitava": 0, "ponte": 0 }
+  ],
+  "cenas": [
+    {
+      "est1": { "pecas": [{ "s": 0, "r": 7 }, { "s": 8, "r": 4 }], "tocando": true, "dir": 1, "mult": 1 },
+      "sli1": { "v": 0.83 },
+      "col1": { "tris": [{ "x": 125.4, "y": 85.3, "vx": -20.5, "vy": -1.6, "base": 0 }] },
+      "rol1": { "ang": 2.4, "w0": 1.5, "atrito": true },
+      "ter1": { "calor": [0.5, 0, 0.25, 0] },
+      "mol1": { "y": 0.7, "vy": 0.1 },
+      "gos1": { "bx": 38, "by": 96.4, "vx": 0, "vy": 0 },
+      "cor1": { "ponte": 5 }
+    },
+    null,
+    { "sli1": { "v": 0.2 }, "cor1": { "ponte": 3 } },
+    null
+  ]
+}

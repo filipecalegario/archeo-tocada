@@ -21,6 +21,9 @@ context: |
   - Pointer events for true multitouch; every interaction must work with several fingers at once
     and with a mouse.
   - Deployed as a static site on GitHub Pages from the main branch root.
+  - Code identifiers, comments and the save format are in English. Visible interface text is
+    Portuguese until the interface is internationalized. A change to the save format must keep
+    older saves and share links loading (see `migrateSave` in `js/storage.js`).
 
   Design language ("Tocada evolved"): amber letters with a diagonal graphite extrusion, from the
   2014 logo. Every object is an extruded block that sinks into its shadow when pressed and casts

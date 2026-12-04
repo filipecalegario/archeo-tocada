@@ -1,126 +1,122 @@
-// Interface em DOM: gaveta, popover de objeto, avisos.
+// DOM interface: drawer, object popover, notices.
+// Visible text is still Portuguese until the interface is translated.
 
-import { TIPOS, FAMILIAS } from './objects/index.js';
+import { TYPES, FAMILIES } from './objects/index.js';
 
 const $ = (s) => document.querySelector(s);
 
-// ---------- gaveta ----------
+// ---------- drawer ----------
 
-export function montarGaveta({ aoPegar, aoAdicionar }) {
-  const gaveta = $('#gaveta');
-  gaveta.innerHTML = '';
+export function buildDrawer({ onPick, onAdd }) {
+  const drawer = $('#drawer');
+  drawer.innerHTML = '';
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  for (const fam of FAMILIAS) {
+  for (const fam of FAMILIES) {
     const f = document.createElement('div');
-    f.className = 'familia';
-    const nome = document.createElement('span');
-    nome.className = 'familia-nome';
-    nome.textContent = fam.nome;
-    f.append(nome);
-    for (const tipo of fam.tipos) {
-      const T = TIPOS[tipo];
+    f.className = 'family';
+    const name = document.createElement('span');
+    name.className = 'family-label';
+    name.textContent = fam.label;
+    f.append(name);
+    for (const type of fam.types) {
+      const T = TYPES[type];
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'peca';
-      b.title = `${T.nome}: ${T.dica}`;
+      b.className = 'piece';
+      b.title = `${T.label}: ${T.hint}`;
       const cv = document.createElement('canvas');
       cv.width = 56 * dpr; cv.height = 44 * dpr;
-      const rot = document.createElement('span');
-      rot.textContent = T.nome;
-      b.append(cv, rot);
+      const caption = document.createElement('span');
+      caption.textContent = T.label;
+      b.append(cv, caption);
       f.append(b);
-      desenharMiniatura(cv, T, dpr);
+      drawThumbnail(cv, T, dpr);
       b.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        aoPegar(tipo, e);
+        onPick(type, e);
       });
       b.addEventListener('click', (e) => {
-        if (e.detail === 0) aoAdicionar(tipo); // teclado
+        if (e.detail === 0) onAdd(type); // keyboard
       });
     }
-    gaveta.append(f);
+    drawer.append(f);
   }
 }
 
-function desenharMiniatura(cv, T, dpr) {
+function drawThumbnail(cv, T, dpr) {
   const g = cv.getContext('2d');
   const o = new T({});
-  const esc = Math.min((56 - 4) / o.W, (44 - 4) / o.H);
-  g.setTransform(dpr * esc, 0, 0, dpr * esc, dpr * (56 - o.W * esc) / 2, dpr * (44 - o.H * esc) / 2);
-  o.desenhar(g, null);
+  const k = Math.min((56 - 4) / o.W, (44 - 4) / o.H);
+  g.setTransform(dpr * k, 0, 0, dpr * k, dpr * (56 - o.W * k) / 2, dpr * (44 - o.H * k) / 2);
+  o.draw(g, null);
 }
 
 // ---------- popover ----------
 
-let popAtual = null;
+let current = null;
 
-export function fecharPopover() {
-  const pop = $('#popover');
-  pop.hidden = true;
-  popAtual = null;
+export function closePopover() {
+  $('#popover').hidden = true;
+  current = null;
 }
 
-export function popoverAberto() { return popAtual; }
+export function openPopoverObject() { return current; }
 
-export function abrirPopover(obj, cx, cy, { aoMudar, aoRemover }) {
+export function openPopover(obj, cx, cy, { onChange, onRemove }) {
   const pop = $('#popover');
-  popAtual = obj;
+  current = obj;
   const T = obj.constructor;
   const render = () => {
     pop.innerHTML = '';
     const h = document.createElement('h2');
-    h.textContent = T.nome;
+    h.textContent = T.label;
     const p = document.createElement('p');
-    p.textContent = T.dica + (T.papel === 'fonte'
+    p.textContent = T.hint + (T.role === 'source'
       ? '. Encoste moduladores: em cima mudam o volume, embaixo a altura, à esquerda o espaço, à direita o brilho.'
       : '. Encoste numa fonte: o lado onde ela encosta decide o efeito.');
     pop.append(h, p);
-    for (const grupo of obj.opcoes()) {
+    for (const group of obj.options()) {
       const gdiv = document.createElement('div');
-      gdiv.className = 'grupo';
-      const gn = document.createElement('div');
-      gn.className = 'grupo-nome';
-      gn.textContent = grupo.nome;
+      gdiv.className = 'group';
+      const gl = document.createElement('div');
+      gl.className = 'group-label';
+      gl.textContent = group.label;
       const chips = document.createElement('div');
       chips.className = 'chips';
-      if (grupo.chips) {
-        for (const c of grupo.chips) {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'chip';
-          b.textContent = c.rotulo;
-          if (c.titulo) b.title = c.titulo;
-          b.setAttribute('aria-pressed', String(grupo.atual() === c.valor));
-          b.addEventListener('click', () => { grupo.mudar(c.valor); aoMudar(); render(); });
-          chips.append(b);
-        }
+      for (const c of group.chips || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = c.label;
+        if (c.title) b.title = c.title;
+        b.setAttribute('aria-pressed', String(group.current() === c.value));
+        b.addEventListener('click', () => { group.set(c.value); onChange(); render(); });
+        chips.append(b);
       }
-      if (grupo.acoes) {
-        for (const a of grupo.acoes) {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'chip';
-          b.textContent = a.rotulo;
-          b.addEventListener('click', () => { a.fazer(); aoMudar(); render(); });
-          chips.append(b);
-        }
+      for (const a of group.actions || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = a.label;
+        b.addEventListener('click', () => { a.run(); onChange(); render(); });
+        chips.append(b);
       }
-      gdiv.append(gn, chips);
+      gdiv.append(gl, chips);
       pop.append(gdiv);
     }
-    const fim = document.createElement('div');
-    fim.className = 'grupo';
+    const end = document.createElement('div');
+    end.className = 'group';
     const rem = document.createElement('button');
     rem.type = 'button';
-    rem.className = 'chip perigo';
+    rem.className = 'chip danger';
     rem.textContent = 'guardar na gaveta';
-    rem.addEventListener('click', () => { aoRemover(obj); fecharPopover(); });
+    rem.addEventListener('click', () => { onRemove(obj); closePopover(); });
     const chips = document.createElement('div');
     chips.className = 'chips';
     chips.append(rem);
-    fim.append(chips);
-    pop.append(fim);
+    end.append(chips);
+    pop.append(end);
   };
   render();
   pop.hidden = false;
@@ -133,13 +129,13 @@ export function abrirPopover(obj, cx, cy, { aoMudar, aoRemover }) {
   pop.focus({ preventScroll: true });
 }
 
-// ---------- aviso ----------
+// ---------- notice ----------
 
-let tAviso = 0;
-export function avisar(txt, ms = 2200) {
-  const a = $('#aviso');
+let noticeTimer = 0;
+export function notify(txt, ms = 2200) {
+  const a = $('#notice');
   a.textContent = txt;
-  a.classList.add('visivel');
-  clearTimeout(tAviso);
-  tAviso = setTimeout(() => a.classList.remove('visivel'), ms);
+  a.classList.add('visible');
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => a.classList.remove('visible'), ms);
 }

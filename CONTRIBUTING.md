@@ -9,6 +9,8 @@ Thanks for your interest. Tocada is an artistic instrument as much as software: 
 - Sound is made with the Web Audio API in the browser.
 - Every interaction must work with several fingers at once and with a mouse.
 - Keep the design language: amber and graphite extruded blocks, as described in `openspec/config.yaml`.
+- Code, comments, commit messages and docs are in English. The glossary in the README maps Tocada's vocabulary to the Portuguese interface.
+- Changing the save format? Old saves and share links must keep loading: extend `migrateSave` in `js/storage.js`.
 - Writing style: no em or en dashes as punctuation, and no spaced hyphen used as a dash.
 
 ## Run it
@@ -17,7 +19,7 @@ Thanks for your interest. Tocada is an artistic instrument as much as software: 
 python3 -m http.server 8765
 ```
 
-Open http://localhost:8765 (add `?depurar` to inspect state as `window.tocada`). There are no automated tests yet: check your change by playing it in the browser, including on a touch device when you can.
+Open http://localhost:8765 (add `?debug` to inspect state as `window.tocada`). There are no automated tests yet: check your change by playing it in the browser, including on a touch device when you can.
 
 ## Plan changes with OpenSpec
 

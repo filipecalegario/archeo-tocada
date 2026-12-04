@@ -12,44 +12,44 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="barra">
-    <div class="marca">
-      <div class="cenas" id="cenas" role="group" aria-label="Cenas: clique para guardar ou recuperar, segure para regravar"></div>
+  <header class="bar">
+    <div class="brand">
+      <div class="scenes" id="scenes" role="group" aria-label="Cenas: clique para guardar ou recuperar, segure para regravar"></div>
       <h1 class="logo" id="logo">Tocada</h1>
     </div>
 
-    <div class="controles">
-      <div class="campo">
-        <span class="rotulo">tom</span>
-        <select id="tom" aria-label="Tônica"></select>
-        <select id="modo" aria-label="Escala"></select>
+    <div class="controls">
+      <div class="field">
+        <span class="field-label">tom</span>
+        <select id="tonic" aria-label="Tônica"></select>
+        <select id="mode" aria-label="Escala"></select>
       </div>
-      <div class="campo">
-        <span class="rotulo">andamento</span>
+      <div class="field">
+        <span class="field-label">andamento</span>
         <input id="bpm" type="number" min="40" max="220" step="1" value="96" aria-label="Andamento em batidas por minuto">
       </div>
-      <button class="acao" id="laco" type="button" title="Grava seus gestos na bancada e repete em laço">
+      <button class="action" id="loop" type="button" title="Grava seus gestos na bancada e repete em laço">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7.5a6.5 6.5 0 1 0 9.6-.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M13.5 3.6l3.6 3.2-3.9 2.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span id="laco-texto">laço</span>
+        <span id="loop-label">laço</span>
       </button>
-      <button class="acao" id="gravar" type="button" title="Grava o som da bancada e baixa o arquivo">
+      <button class="action" id="record" type="button" title="Grava o som da bancada e baixa o arquivo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5" fill="currentColor"/></svg>
-        <span id="gravar-texto">gravar</span>
+        <span id="record-label">gravar</span>
       </button>
-      <button class="acao" id="link" type="button" title="Copia um link com esta bancada">
+      <button class="action" id="link" type="button" title="Copia um link com esta bancada">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14l4-4M8.5 11.5l-2 2a3.5 3.5 0 0 0 5 5l2-2M15.5 12.5l2-2a3.5 3.5 0 0 0-5-5l-2 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
         <span>copiar link</span>
       </button>
-      <button class="acao redondo" id="ajuda" type="button" aria-pressed="false" title="Mostra anotações sobre cada objeto">?</button>
+      <button class="action round" id="help" type="button" aria-pressed="false" title="Mostra anotações sobre cada objeto">?</button>
     </div>
   </header>
 
-  <main id="bancada">
-    <canvas id="tela" aria-label="Bancada de objetos sonoros"></canvas>
-    <div id="aviso" role="status" aria-live="polite"></div>
+  <main id="workbench">
+    <canvas id="canvas" aria-label="Bancada de objetos sonoros"></canvas>
+    <div id="notice" role="status" aria-live="polite"></div>
   </main>
 
-  <footer class="gaveta" id="gaveta" aria-label="Gaveta de objetos: arraste para a bancada"></footer>
+  <footer class="drawer" id="drawer" aria-label="Gaveta de objetos: arraste para a bancada"></footer>
 
   <div id="popover" class="popover" hidden></div>
 

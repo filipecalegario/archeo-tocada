@@ -1,362 +1,377 @@
-// Tocada: a bancada. Junta motor de áudio, objetos, entrada multitoque, cenas, laço e desenho.
+// Tocada: the workbench. Ties together the audio engine, objects, multitouch input, scenes, gesture loop and drawing.
+// Visible text is still Portuguese until the interface is translated.
 
-import { motor } from './audio.js';
-import { musica, NOMES, ESCALAS, mudarAndamento, batidaEm } from './music.js';
-import { Bancada, LADOS } from './bancada.js';
-import { C, COLS, ROWS } from './objects/base.js';
-import { TIPOS, criar } from './objects/index.js';
-import { Nota } from './objects/fontes.js';
-import { Laco } from './laco.js';
-import { COR, CUBOS, retArred, anotacao, setaMao, limitar, FONTE } from './draw.js';
-import { montarGaveta, abrirPopover, fecharPopover, popoverAberto, avisar } from './ui.js';
-import { salvarLocal, lerLocal, linkDe, lerDoLink } from './storage.js';
+import { engine } from './audio.js';
+import { music, NOTE_NAMES, SCALES, setTempo, beatAt } from './music.js';
+import { Workbench, SIDES } from './workbench.js';
+import { CELL, COLS, ROWS } from './objects/base.js';
+import { TYPES, create } from './objects/index.js';
+import { Note } from './objects/sources.js';
+import { GestureLoop } from './loop.js';
+import { COLOR, CUBES, roundRect, annotation, handArrow, clamp, FONT } from './draw.js';
+import { buildDrawer, openPopover, closePopover, openPopoverObject, notify } from './ui.js';
+import { saveLocal, readLocal, linkFor, readFromLink, migrateSave, SAVE_VERSION } from './storage.js';
 
 const $ = (s) => document.querySelector(s);
-const tela = $('#tela');
-const g = tela.getContext('2d');
-const gaveta = $('#gaveta');
+const canvas = $('#canvas');
+const g = canvas.getContext('2d');
+const drawer = $('#drawer');
 const logo = $('#logo');
 
-const bancada = new Bancada();
-const laco = new Laco();
-let ondas = [];
-let ajuda = false;
-let cenas = [null, null, null, null];
-let cenaAtual = -1;
-let mudou = false;
-let ultimoSalvo = 0;
-const agora = () => performance.now() / 1000;
-if (new URLSearchParams(location.search).has('depurar')) window.tocada = { motor, bancada, laco, musica };
+const workbench = new Workbench();
+const loop = new GestureLoop();
+let ripples = [];
+let help = false;
+let scenes = [null, null, null, null];
+let currentScene = -1;
+let dirty = false;
+let lastSaved = 0;
+const now = () => performance.now() / 1000;
+if (new URLSearchParams(location.search).has('debug')) window.tocada = { engine, workbench, loop, music, migrateSave };
 
+// what objects can reach: the clock, sound and ripples
 const env = {
-  get ligado() { return motor.pronto; },
-  get agora() { return agora(); },
-  tocar(obj, midi, op) {
-    if (!motor.pronto) return null;
-    if (!obj.canal) {
-      obj.canal = motor.criarCanal();
-      obj.canal.ajustar(bancada.parametros(obj));
+  get on() { return engine.ready; },
+  get now() { return now(); },
+  play(obj, midi, options) {
+    if (!engine.ready) return null;
+    if (!obj.channel) {
+      obj.channel = engine.createChannel();
+      obj.channel.adjust(workbench.params(obj));
     }
-    return motor.tocar(obj.canal, obj.timbre, midi, op);
+    return engine.play(obj.channel, obj.timbre, midi, options);
   },
-  onda(x, y, f = 0.6) {
-    if (ondas.length < 40) ondas.push({ x, y, f, t: 0 });
+  ripple(x, y, f = 0.6) {
+    if (ripples.length < 40) ripples.push({ x, y, f, t: 0 });
   },
 };
 
-// ---------- patch inicial ----------
+// ---------- initial patch ----------
 
-const INICIAL = {
-  v: 1,
-  musica: { tonica: 9, modo: 'menor pentatônica', bpm: 92 },
-  objs: [
-    { tipo: 'esteira', gx: 1, gy: 1, timbre: 'pele', tocando: false, pecas: [{ s: 0, r: 7 }, { s: 3, r: 5 }, { s: 6, r: 7 }, { s: 8, r: 4 }, { s: 10, r: 6 }, { s: 11, r: 7 }, { s: 14, r: 2 }] },
-    { tipo: 'slider', gx: 5, gy: 1, v: 0.62 },
-    { tipo: 'colisao', gx: 1, gy: 5, timbre: 'sino' },
-    { tipo: 'roleta', gx: 4, gy: 5, ang: 4.7 },
-    { tipo: 'nota', gx: 7, gy: 3, grau: 0 },
-    { tipo: 'nota', gx: 8, gy: 3, grau: 1 },
-    { tipo: 'nota', gx: 9, gy: 3, grau: 2 },
-    { tipo: 'nota', gx: 10, gy: 3, grau: 3 },
-    { tipo: 'nota', gx: 11, gy: 3, grau: 4 },
-    { tipo: 'termico', gx: 7, gy: 4 },
-    { tipo: 'mola', gx: 9, gy: 4 },
-    { tipo: 'gosma', gx: 11, gy: 5 },
-    { tipo: 'corda', gx: 12, gy: 6 },
+const INITIAL = {
+  v: SAVE_VERSION,
+  music: { tonic: 9, mode: 'minor pentatonic', bpm: 92 },
+  objects: [
+    { type: 'sequencer', gx: 1, gy: 1, timbre: 'drum', playing: false, pieces: [{ s: 0, r: 7 }, { s: 3, r: 5 }, { s: 6, r: 7 }, { s: 8, r: 4 }, { s: 10, r: 6 }, { s: 11, r: 7 }, { s: 14, r: 2 }] },
+    { type: 'slider', gx: 5, gy: 1, v: 0.62 },
+    { type: 'collision', gx: 1, gy: 5, timbre: 'bell' },
+    { type: 'wheel', gx: 4, gy: 5, ang: 4.7 },
+    { type: 'note', gx: 7, gy: 3, degree: 0 },
+    { type: 'note', gx: 8, gy: 3, degree: 1 },
+    { type: 'note', gx: 9, gy: 3, degree: 2 },
+    { type: 'note', gx: 10, gy: 3, degree: 3 },
+    { type: 'note', gx: 11, gy: 3, degree: 4 },
+    { type: 'thermal', gx: 7, gy: 4 },
+    { type: 'spring', gx: 9, gy: 4 },
+    { type: 'goo', gx: 11, gy: 5 },
+    { type: 'string', gx: 12, gy: 6 },
   ],
-  cenas: [null, null, null, null],
+  scenes: [null, null, null, null],
 };
 
-function serializar() {
+function serialize() {
   return {
-    v: 1,
-    musica: { ...musica },
-    objs: bancada.objetos.filter((o) => !o.flutuando || bancada.objetos.includes(o)).map((o) => o.serializar()),
-    cenas,
+    v: SAVE_VERSION,
+    music: { ...music },
+    objects: workbench.objects.map((o) => o.serialize()),
+    scenes,
   };
 }
 
-function carregar(dados) {
-  for (const o of bancada.objetos) o.soltar();
-  bancada.objetos = [];
-  laco.limpar(despachar);
-  Object.assign(musica, dados.musica || {});
-  mudarAndamento(musica.bpm);
-  for (const d of dados.objs || []) {
-    const o = criar(d);
-    if (o && bancada.cabe(o, o.gx, o.gy)) bancada.objetos.push(o);
+function load(data) {
+  for (const o of workbench.objects) o.dispose();
+  workbench.objects = [];
+  loop.clear(dispatch);
+  Object.assign(music, data.music || {});
+  if (!SCALES[music.mode]) music.mode = 'major';
+  setTempo(music.bpm);
+  for (const d of data.objects || []) {
+    const o = create(d);
+    if (o && workbench.fits(o, o.gx, o.gy)) workbench.objects.push(o);
   }
-  cenas = Array.isArray(dados.cenas) && dados.cenas.length === 4 ? dados.cenas : [null, null, null, null];
-  cenaAtual = -1;
-  bancada.ligar();
-  sincronizarBarra();
+  scenes = Array.isArray(data.scenes) && data.scenes.length === 4 ? data.scenes : [null, null, null, null];
+  currentScene = -1;
+  workbench.link();
+  syncBar();
 }
 
-function marcar() { mudou = true; }
+function markDirty() { dirty = true; }
 
-// ---------- palco e coordenadas ----------
+// ---------- stage and coordinates ----------
 
-let escala = 1, ox = 0, oy = 0, dpr = 1, larg = 0, alt = 0;
+let scale = 1, ox = 0, oy = 0, dpr = 1, width = 0, height = 0;
 
-function redimensionar() {
-  const r = tela.getBoundingClientRect();
+function resize() {
+  const r = canvas.getBoundingClientRect();
   dpr = Math.min(2.5, window.devicePixelRatio || 1);
-  larg = r.width; alt = r.height;
-  tela.width = Math.round(r.width * dpr);
-  tela.height = Math.round(r.height * dpr);
-  const W = COLS * C + 36, H = ROWS * C + 36;
-  escala = Math.min(r.width / W, r.height / H);
-  ox = (r.width - COLS * C * escala) / 2;
-  oy = (r.height - ROWS * C * escala) / 2;
+  width = r.width; height = r.height;
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  const W = COLS * CELL + 36, H = ROWS * CELL + 36;
+  scale = Math.min(r.width / W, r.height / H);
+  ox = (r.width - COLS * CELL * scale) / 2;
+  oy = (r.height - ROWS * CELL * scale) / 2;
 }
-new ResizeObserver(redimensionar).observe(tela);
+new ResizeObserver(resize).observe(canvas);
 
-function paraPalco(e) {
-  const r = tela.getBoundingClientRect();
-  return [(e.clientX - r.left - ox) / escala, (e.clientY - r.top - oy) / escala];
-}
-
-// ---------- entrada ----------
-
-const ponteiros = new Map();
-let ultimaAlca = { obj: null, t: 0 };
-
-function acordar() {
-  if (!motor.pronto) {
-    motor.iniciar();
-    avisar('a bancada acordou');
-  } else motor.iniciar();
+function toStage(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left - ox) / scale, (e.clientY - r.top - oy) / scale];
 }
 
-function enviar(tipo, obj, p, px, py) {
+// ---------- input ----------
+
+const pointers = new Map();
+let lastGrip = { obj: null, t: 0 };
+
+function wake() {
+  if (!engine.ready) {
+    engine.start();
+    notify('a bancada acordou');
+  } else engine.start();
+}
+
+function send(type, obj, p, px, py) {
   const lx = px - obj.x, ly = py - obj.y;
-  obj[tipo](p, lx, ly, env);
-  laco.registrar(tipo, obj, lx, ly, p.id, agora());
-  marcar();
+  obj[type](p, lx, ly, env);
+  loop.record(type, obj, lx, ly, p.id, now());
+  markDirty();
 }
 
-function despachar(e) {
-  const obj = bancada.buscar(e.id);
+// replays one loop event through a ghost finger
+function dispatch(e) {
+  const obj = workbench.find(e.id);
   const pid = 'g' + e.pid;
-  if (!obj || obj.flutuando) return;
-  obj[e.tipo]({ id: pid, fantasma: true }, e.lx, e.ly, env);
-  laco.fantasmas.set(pid, { id: e.id, lx: e.lx, ly: e.ly, vivo: e.tipo !== 'cima', t: agora() });
+  if (!obj || obj.floating) return;
+  obj[e.type]({ id: pid, ghost: true }, e.lx, e.ly, env);
+  loop.ghosts.set(pid, { id: e.id, lx: e.lx, ly: e.ly, alive: e.type !== 'up', t: now() });
 }
 
-function alcaEm(px, py) {
-  for (let i = bancada.objetos.length - 1; i >= 0; i--) {
-    const o = bancada.objetos[i];
-    if (!o.flutuando && o.naAlca(px, py)) return o;
+function gripAt(px, py) {
+  for (let i = workbench.objects.length - 1; i >= 0; i--) {
+    const o = workbench.objects[i];
+    if (!o.floating && o.onGrip(px, py)) return o;
   }
   return null;
 }
 
-function sobreGaveta(e) {
-  return e.clientY > gaveta.getBoundingClientRect().top;
+function overDrawer(e) {
+  return e.clientY > drawer.getBoundingClientRect().top;
 }
 
-tela.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-tela.addEventListener('pointerdown', (e) => {
+canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  acordar();
-  if (popoverAberto()) { fecharPopover(); return; }
-  const [px, py] = paraPalco(e);
-  const alca = alcaEm(px, py);
-  const obj = alca || bancada.noPonto(px, py);
+  wake();
+  if (openPopoverObject()) { closePopover(); return; }
+  const [px, py] = toStage(e);
+  const grip = gripAt(px, py);
+  const obj = grip || workbench.at(px, py);
   if (e.button === 2) {
-    if (obj) abrirPopover(obj, e.clientX, e.clientY, opcoesPopover);
+    if (obj) openPopover(obj, e.clientX, e.clientY, popoverHandlers);
     return;
   }
-  try { tela.setPointerCapture(e.pointerId); } catch { /* ok */ }
-  if (alca) {
-    const t = agora();
-    if (ultimaAlca.obj === alca && t - ultimaAlca.t < 0.38) {
-      ultimaAlca = { obj: null, t: 0 };
-      abrirPopover(alca, e.clientX, e.clientY, opcoesPopover);
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* ok */ }
+  if (grip) {
+    const t = now();
+    if (lastGrip.obj === grip && t - lastGrip.t < 0.38) {
+      lastGrip = { obj: null, t: 0 };
+      openPopover(grip, e.clientX, e.clientY, popoverHandlers);
       return;
     }
-    ultimaAlca = { obj: alca, t };
-    iniciarCarga(alca, e, px - alca.x, py - alca.y, false);
+    lastGrip = { obj: grip, t };
+    startCarry(grip, e, px - grip.x, py - grip.y, false);
     return;
   }
   if (obj) {
-    const p = { id: e.pointerId, pressao: e.pointerType === 'pen' ? e.pressure : null };
-    ponteiros.set(e.pointerId, { modo: 'obj', obj, p });
-    enviar('baixo', obj, p, px, py);
+    const p = { id: e.pointerId, pressure: e.pointerType === 'pen' ? e.pressure : null };
+    pointers.set(e.pointerId, { mode: 'play', obj, p });
+    send('down', obj, p, px, py);
   }
 });
 
-function iniciarCarga(obj, e, dx, dy, novo) {
-  const ent = { modo: 'carga', obj, dx, dy, novo, x0: e.clientX, y0: e.clientY, moveu: false, gx0: obj.gx, gy0: obj.gy, toque: null };
-  ponteiros.set(e.pointerId, ent);
-  if (!novo) {
-    // segurar a alça sem mexer abre as opções
-    ent.toque = setTimeout(() => {
-      if (!ent.moveu) {
-        ponteiros.delete(e.pointerId);
-        abrirPopover(obj, e.clientX, e.clientY, opcoesPopover);
+function startCarry(obj, e, dx, dy, isNew) {
+  const entry = { mode: 'carry', obj, dx, dy, isNew, x0: e.clientX, y0: e.clientY, moved: false, gx0: obj.gx, gy0: obj.gy, holdTimer: null };
+  pointers.set(e.pointerId, entry);
+  if (!isNew) {
+    // holding the grip without moving opens the options
+    entry.holdTimer = setTimeout(() => {
+      if (!entry.moved) {
+        pointers.delete(e.pointerId);
+        openPopover(obj, e.clientX, e.clientY, popoverHandlers);
       }
     }, 520);
   }
 }
 
 window.addEventListener('pointermove', (e) => {
-  const ent = ponteiros.get(e.pointerId);
-  if (!ent) return;
-  const [px, py] = paraPalco(e);
-  if (ent.modo === 'carga') {
-    if (!ent.moveu && Math.hypot(e.clientX - ent.x0, e.clientY - ent.y0) > 5) {
-      ent.moveu = true;
-      clearTimeout(ent.toque);
-      ent.obj.soltar();
-      ent.obj.flutuando = { x: ent.obj.x, y: ent.obj.y };
-      bancada.ligar();
+  const entry = pointers.get(e.pointerId);
+  if (!entry) return;
+  const [px, py] = toStage(e);
+  if (entry.mode === 'carry') {
+    if (!entry.moved && Math.hypot(e.clientX - entry.x0, e.clientY - entry.y0) > 5) {
+      entry.moved = true;
+      clearTimeout(entry.holdTimer);
+      entry.obj.dispose();
+      entry.obj.floating = { x: entry.obj.x, y: entry.obj.y };
+      workbench.link();
     }
-    if (ent.moveu) {
-      ent.obj.flutuando = { x: px - ent.dx, y: py - ent.dy };
-      gaveta.dataset.recebendo = String(sobreGaveta(e));
-    }
-    return;
-  }
-  const obj = ent.obj;
-  // deslizar de uma nota para a vizinha (touchesMoved do PlayScene original)
-  if (obj instanceof Nota && !obj.contem(px, py)) {
-    const alvo = bancada.noPonto(px, py);
-    if (alvo instanceof Nota) {
-      enviar('cima', obj, ent.p, px, py);
-      ent.obj = alvo;
-      enviar('baixo', alvo, ent.p, px, py);
+    if (entry.moved) {
+      entry.obj.floating = { x: px - entry.dx, y: py - entry.dy };
+      drawer.dataset.receiving = String(overDrawer(e));
     }
     return;
   }
-  enviar('mover', obj, ent.p, px, py);
+  const obj = entry.obj;
+  // slide from one note to its neighbor (touchesMoved in the original PlayScene)
+  if (obj instanceof Note && !obj.contains(px, py)) {
+    const target = workbench.at(px, py);
+    if (target instanceof Note) {
+      send('up', obj, entry.p, px, py);
+      entry.obj = target;
+      send('down', target, entry.p, px, py);
+    }
+    return;
+  }
+  send('move', obj, entry.p, px, py);
 });
 
-function terminar(e) {
-  const ent = ponteiros.get(e.pointerId);
-  if (!ent) return;
-  ponteiros.delete(e.pointerId);
-  const [px, py] = paraPalco(e);
-  if (ent.modo === 'carga') {
-    clearTimeout(ent.toque);
-    gaveta.dataset.recebendo = 'false';
-    soltarCarga(ent, e);
+function finish(e) {
+  const entry = pointers.get(e.pointerId);
+  if (!entry) return;
+  pointers.delete(e.pointerId);
+  const [px, py] = toStage(e);
+  if (entry.mode === 'carry') {
+    clearTimeout(entry.holdTimer);
+    drawer.dataset.receiving = 'false';
+    drop(entry, e);
     return;
   }
-  enviar('cima', ent.obj, ent.p, px, py);
+  send('up', entry.obj, entry.p, px, py);
 }
-window.addEventListener('pointerup', terminar);
-window.addEventListener('pointercancel', terminar);
+window.addEventListener('pointerup', finish);
+window.addEventListener('pointercancel', finish);
 
-function soltarCarga(ent, e) {
-  const obj = ent.obj;
-  if (!ent.moveu) {
-    if (ent.novo) adicionarPerto(obj.constructor.tipo);
+function drop(entry, e) {
+  const obj = entry.obj;
+  if (!entry.moved) {
+    if (entry.isNew) addNearCenter(obj.constructor.type);
     return;
   }
-  const naBancada = bancada.objetos.includes(obj);
-  if (sobreGaveta(e)) {
-    obj.flutuando = null;
-    if (naBancada) bancada.remover(obj);
-    avisar(`${obj.constructor.nome} voltou para a gaveta`);
-    marcar();
+  const onWorkbench = workbench.objects.includes(obj);
+  if (overDrawer(e)) {
+    obj.floating = null;
+    if (onWorkbench) workbench.remove(obj);
+    notify(`${obj.constructor.label} voltou para a gaveta`);
+    markDirty();
     return;
   }
-  const gx = Math.round(obj.flutuando.x / C), gy = Math.round(obj.flutuando.y / C);
-  obj.flutuando = null;
-  if (bancada.cabe(obj, gx, gy)) {
+  const gx = Math.round(obj.floating.x / CELL), gy = Math.round(obj.floating.y / CELL);
+  obj.floating = null;
+  if (workbench.fits(obj, gx, gy)) {
     obj.gx = gx; obj.gy = gy;
-  } else if (ent.novo) {
-    const v = bancada.vagaPerto(obj, gx, gy);
-    if (!v) { avisar('não há espaço na bancada'); return; }
-    obj.gx = v.gx; obj.gy = v.gy;
+  } else if (entry.isNew) {
+    const spot = workbench.freeSpotNear(obj, gx, gy);
+    if (!spot) { notify('não há espaço na bancada'); return; }
+    obj.gx = spot.gx; obj.gy = spot.gy;
   } else {
-    obj.gx = ent.gx0; obj.gy = ent.gy0;
+    obj.gx = entry.gx0; obj.gy = entry.gy0;
   }
-  if (!naBancada) bancada.adicionar(obj); else bancada.ligar();
-  if (ent.novo) acordar();
-  marcar();
+  if (!onWorkbench) workbench.add(obj); else workbench.link();
+  if (entry.isNew) wake();
+  markDirty();
 }
 
-function pegarDaGaveta(tipo, e) {
-  const obj = new TIPOS[tipo]({});
-  iniciarCarga(obj, e, obj.W / 2, obj.H / 2, true);
+function pickFromDrawer(type, e) {
+  const obj = new TYPES[type]({});
+  startCarry(obj, e, obj.W / 2, obj.H / 2, true);
 }
 
-function adicionarPerto(tipo) {
-  const obj = new TIPOS[tipo]({});
-  const v = bancada.vagaPerto(obj, Math.floor((COLS - obj.w) / 2), Math.floor((ROWS - obj.h) / 2));
-  if (!v) { avisar('não há espaço na bancada'); return; }
-  obj.gx = v.gx; obj.gy = v.gy;
-  bancada.adicionar(obj);
-  acordar();
-  avisar(`${obj.constructor.nome} na bancada`);
-  marcar();
+function addNearCenter(type) {
+  const obj = new TYPES[type]({});
+  const spot = workbench.freeSpotNear(obj, Math.floor((COLS - obj.w) / 2), Math.floor((ROWS - obj.h) / 2));
+  if (!spot) { notify('não há espaço na bancada'); return; }
+  obj.gx = spot.gx; obj.gy = spot.gy;
+  workbench.add(obj);
+  wake();
+  notify(`${obj.constructor.label} na bancada`);
+  markDirty();
 }
 
-const opcoesPopover = {
-  aoMudar: marcar,
-  aoRemover: (obj) => { bancada.remover(obj); marcar(); },
+const popoverHandlers = {
+  onChange: markDirty,
+  onRemove: (obj) => { workbench.remove(obj); markDirty(); },
 };
 
-// ---------- barra superior ----------
+// ---------- top bar ----------
 
-const selTom = $('#tom'), selModo = $('#modo'), inBpm = $('#bpm');
-NOMES.forEach((n, i) => selTom.add(new Option(n, String(i))));
-Object.keys(ESCALAS).forEach((m) => selModo.add(new Option(m, m)));
+// visible scale names, Portuguese until the interface is translated
+const SCALE_LABEL = {
+  'major': 'maior',
+  'minor': 'menor',
+  'dorian': 'dórica',
+  'mixolydian': 'mixolídia',
+  'major pentatonic': 'pentatônica',
+  'minor pentatonic': 'menor pentatônica',
+  'whole tone': 'tons inteiros',
+};
 
-function sincronizarBarra() {
-  selTom.value = String(musica.tonica);
-  selModo.value = musica.modo;
-  inBpm.value = String(musica.bpm);
-  desenharCenas();
+const tonicSelect = $('#tonic'), modeSelect = $('#mode'), bpmInput = $('#bpm');
+NOTE_NAMES.forEach((n, i) => tonicSelect.add(new Option(n, String(i))));
+Object.keys(SCALES).forEach((m) => modeSelect.add(new Option(SCALE_LABEL[m] ?? m, m)));
+
+function syncBar() {
+  tonicSelect.value = String(music.tonic);
+  modeSelect.value = music.mode;
+  bpmInput.value = String(music.bpm);
+  drawScenes();
 }
 
-selTom.addEventListener('change', () => { musica.tonica = Number(selTom.value); marcar(); });
-selModo.addEventListener('change', () => { musica.modo = selModo.value; marcar(); });
-inBpm.addEventListener('change', () => {
-  mudarAndamento(limitar(Math.round(Number(inBpm.value) || 96), 40, 220));
-  inBpm.value = String(musica.bpm);
-  marcar();
+tonicSelect.addEventListener('change', () => { music.tonic = Number(tonicSelect.value); markDirty(); });
+modeSelect.addEventListener('change', () => { music.mode = modeSelect.value; markDirty(); });
+bpmInput.addEventListener('change', () => {
+  setTempo(clamp(Math.round(Number(bpmInput.value) || 96), 40, 220));
+  bpmInput.value = String(music.bpm);
+  markDirty();
 });
 
-// laço
-const btLaco = $('#laco'), txLaco = $('#laco-texto');
-function alternarLaco() {
-  acordar();
-  const t = agora();
-  if (laco.estado === 'vazio') laco.armar();
-  else if (laco.estado === 'armado' || laco.estado === 'gravando') laco.fechar(t);
-  else laco.limpar(despachar);
-  atualizarLaco();
+// gesture loop
+const loopButton = $('#loop'), loopLabel = $('#loop-label');
+function toggleLoop() {
+  wake();
+  const t = now();
+  if (loop.state === 'empty') loop.arm();
+  else if (loop.state === 'armed' || loop.state === 'recording') loop.close(t);
+  else loop.clear(dispatch);
+  refreshLoopButton();
 }
-function atualizarLaco() {
-  const e = laco.estado;
-  btLaco.dataset.estado = e === 'tocando' ? 'tocando' : e;
-  txLaco.textContent = e === 'vazio' ? 'laço'
-    : e === 'armado' ? 'toque algo'
-      : e === 'gravando' ? 'fechar laço'
-        : `laço de ${laco.compassos} ${laco.compassos === 1 ? 'compasso' : 'compassos'}`;
-  btLaco.title = e === 'tocando' ? 'Clique para apagar o laço' : 'Grava seus gestos na bancada e repete em laço';
+function refreshLoopButton() {
+  const s = loop.state;
+  loopButton.dataset.state = s;
+  loopLabel.textContent = s === 'empty' ? 'laço'
+    : s === 'armed' ? 'toque algo'
+      : s === 'recording' ? 'fechar laço'
+        : `laço de ${loop.bars} ${loop.bars === 1 ? 'compasso' : 'compassos'}`;
+  loopButton.title = s === 'playing' ? 'Clique para apagar o laço' : 'Grava seus gestos na bancada e repete em laço';
 }
-btLaco.addEventListener('click', alternarLaco);
+loopButton.addEventListener('click', toggleLoop);
 
-// gravar
-const btGravar = $('#gravar'), txGravar = $('#gravar-texto');
-let gravando = false, inicioGravacao = 0;
-btGravar.addEventListener('click', async () => {
-  acordar();
-  if (!gravando) {
-    if (!motor.iniciarGravacao()) { avisar('este navegador não grava áudio'); return; }
-    gravando = true;
-    inicioGravacao = agora();
-    btGravar.dataset.estado = 'gravando';
+// audio recording
+const recordButton = $('#record'), recordLabel = $('#record-label');
+let recording = false, recordStart = 0;
+recordButton.addEventListener('click', async () => {
+  wake();
+  if (!recording) {
+    if (!engine.startRecording()) { notify('este navegador não grava áudio'); return; }
+    recording = true;
+    recordStart = now();
+    recordButton.dataset.state = 'recording';
   } else {
-    gravando = false;
-    btGravar.dataset.estado = '';
-    txGravar.textContent = 'gravar';
-    const blob = await motor.pararGravacao();
+    recording = false;
+    recordButton.dataset.state = '';
+    recordLabel.textContent = 'gravar';
+    const blob = await engine.stopRecording();
     if (!blob) return;
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
     const d = new Date();
@@ -366,161 +381,161 @@ btGravar.addEventListener('click', async () => {
     a.download = `tocada-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    avisar('gravação baixada');
+    notify('gravação baixada');
   }
 });
 
-// link
+// share link
 $('#link').addEventListener('click', async () => {
-  const url = await linkDe(serializar());
+  const url = await linkFor(serialize());
   try {
     await navigator.clipboard.writeText(url);
-    avisar('link copiado: quem abrir recebe esta bancada');
+    notify('link copiado: quem abrir recebe esta bancada');
   } catch {
     history.replaceState(null, '', url);
-    avisar('link pronto na barra de endereço');
+    notify('link pronto na barra de endereço');
   }
 });
 
-// ajuda
-const btAjuda = $('#ajuda');
-function alternarAjuda(v = !ajuda) {
-  ajuda = v;
-  btAjuda.setAttribute('aria-pressed', String(ajuda));
+// help overlay
+const helpButton = $('#help');
+function toggleHelp(v = !help) {
+  help = v;
+  helpButton.setAttribute('aria-pressed', String(help));
 }
-btAjuda.addEventListener('click', () => alternarAjuda());
+helpButton.addEventListener('click', () => toggleHelp());
 
-// cenas: os quatro cubos do logo são os quatro slots do SavedStateManager original
-const cxCenas = $('#cenas');
-const botoesCena = [];
+// scenes: the four cubes of the logo are the four slots of the original SavedStateManager
+const scenesBox = $('#scenes');
+const sceneButtons = [];
 for (let i = 0; i < 4; i++) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'cena';
-  b.style.setProperty('--cor', CUBOS[i]);
-  let segurou = null, longo = false;
+  b.className = 'scene';
+  b.style.setProperty('--color', CUBES[i]);
+  let holdTimer = null, held = false;
   b.addEventListener('pointerdown', () => {
-    longo = false;
-    segurou = setTimeout(() => { longo = true; guardarCena(i); }, 550);
+    held = false;
+    holdTimer = setTimeout(() => { held = true; storeScene(i); }, 550);
   });
-  b.addEventListener('pointerup', () => clearTimeout(segurou));
-  b.addEventListener('pointerleave', () => clearTimeout(segurou));
+  b.addEventListener('pointerup', () => clearTimeout(holdTimer));
+  b.addEventListener('pointerleave', () => clearTimeout(holdTimer));
   b.addEventListener('click', (e) => {
-    if (longo) return;
-    if (e.shiftKey || !cenas[i]) guardarCena(i);
-    else lembrarCena(i);
+    if (held) return;
+    if (e.shiftKey || !scenes[i]) storeScene(i);
+    else recallScene(i);
   });
   b.addEventListener('contextmenu', (e) => e.preventDefault());
-  cxCenas.append(b);
-  botoesCena.push(b);
+  scenesBox.append(b);
+  sceneButtons.push(b);
 }
 
-function desenharCenas() {
-  botoesCena.forEach((b, i) => {
-    b.dataset.cheia = String(!!cenas[i]);
-    b.dataset.atual = String(cenaAtual === i);
-    b.setAttribute('aria-label', cenas[i] ? `Cena ${i + 1}: clique para voltar, segure para regravar` : `Cena ${i + 1} vazia: clique para guardar`);
+function drawScenes() {
+  sceneButtons.forEach((b, i) => {
+    b.dataset.filled = String(!!scenes[i]);
+    b.dataset.current = String(currentScene === i);
+    b.setAttribute('aria-label', scenes[i] ? `Cena ${i + 1}: clique para voltar, segure para regravar` : `Cena ${i + 1} vazia: clique para guardar`);
     b.title = b.getAttribute('aria-label');
   });
 }
 
-function guardarCena(i) {
-  const c = {};
-  for (const o of bancada.objetos) {
-    const e = o.estado();
-    if (e) c[o.id] = e;
+function storeScene(i) {
+  const scene = {};
+  for (const o of workbench.objects) {
+    const s = o.state();
+    if (s) scene[o.id] = s;
   }
-  cenas[i] = c;
-  cenaAtual = i;
-  desenharCenas();
-  avisar(`cena ${i + 1} guardada`);
-  marcar();
+  scenes[i] = scene;
+  currentScene = i;
+  drawScenes();
+  notify(`cena ${i + 1} guardada`);
+  markDirty();
 }
 
-function lembrarCena(i) {
-  const c = cenas[i];
-  if (!c) return;
-  for (const o of bancada.objetos) if (c[o.id]) o.restaurar(c[o.id]);
-  cenaAtual = i;
-  desenharCenas();
-  avisar(`cena ${i + 1}`, 1000);
+function recallScene(i) {
+  const scene = scenes[i];
+  if (!scene) return;
+  for (const o of workbench.objects) if (scene[o.id]) o.restore(scene[o.id]);
+  currentScene = i;
+  drawScenes();
+  notify(`cena ${i + 1}`, 1000);
 }
 
-// teclado
+// keyboard
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-  if (e.key === 'Escape') { fecharPopover(); alternarAjuda(false); return; }
-  if (e.key === '?' || e.key === '/') { alternarAjuda(); return; }
-  if (e.key === 'l' || e.key === 'L') { alternarLaco(); return; }
+  if (e.key === 'Escape') { closePopover(); toggleHelp(false); return; }
+  if (e.key === '?' || e.key === '/') { toggleHelp(); return; }
+  if (e.key === 'l' || e.key === 'L') { toggleLoop(); return; }
   if (e.code === 'Space') {
     e.preventDefault();
-    acordar();
-    const esteiras = bancada.objetos.filter((o) => o.constructor.tipo === 'esteira');
-    const algum = esteiras.some((o) => o.tocando || o.espera);
-    for (const o of esteiras) o.alternar(!algum);
-    marcar();
+    wake();
+    const sequencers = workbench.objects.filter((o) => o.constructor.type === 'sequencer');
+    const anyOn = sequencers.some((o) => o.playing || o.waiting);
+    for (const o of sequencers) o.toggle(!anyOn);
+    markDirty();
     return;
   }
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0) {
-    if (e.shiftKey) guardarCena(n); else lembrarCena(n);
+    if (e.shiftKey) storeScene(n); else recallScene(n);
   }
 });
 
 document.addEventListener('pointerdown', (e) => {
   const pop = $('#popover');
-  if (!pop.hidden && !pop.contains(e.target) && e.target !== tela) fecharPopover();
+  if (!pop.hidden && !pop.contains(e.target) && e.target !== canvas) closePopover();
 });
 
-// ---------- desenho ----------
+// ---------- drawing ----------
 
-function desenhar(dt, t) {
+function draw(dt, t) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = COR.nevoa;
-  g.fillRect(0, 0, larg, alt);
+  g.fillStyle = COLOR.mist;
+  g.fillRect(0, 0, width, height);
   g.translate(ox, oy);
-  g.scale(escala, escala);
+  g.scale(scale, scale);
 
-  bancada.desenharFundo(g);
+  workbench.drawBackground(g);
 
-  // pegada do objeto carregado
-  for (const ent of ponteiros.values()) {
-    if (ent.modo === 'carga' && ent.obj.flutuando) {
-      const gx = Math.round(ent.obj.flutuando.x / C), gy = Math.round(ent.obj.flutuando.y / C);
-      bancada.desenharPegada(g, ent.obj, gx, gy, bancada.cabe(ent.obj, gx, gy));
+  // footprint of the carried object
+  for (const entry of pointers.values()) {
+    if (entry.mode === 'carry' && entry.obj.floating) {
+      const gx = Math.round(entry.obj.floating.x / CELL), gy = Math.round(entry.obj.floating.y / CELL);
+      workbench.drawFootprint(g, entry.obj, gx, gy, workbench.fits(entry.obj, gx, gy));
     }
   }
 
-  // ondas sonoras na bancada
+  // sound ripples on the workbench
   g.lineWidth = 1.5;
-  for (const o of ondas) {
-    o.t += dt;
-    const k = o.t / 1.1;
-    g.strokeStyle = `rgba(61,59,60,${(1 - k) * 0.22 * (0.4 + o.f)})`;
+  for (const r of ripples) {
+    r.t += dt;
+    const k = r.t / 1.1;
+    g.strokeStyle = `rgba(61,59,60,${(1 - k) * 0.22 * (0.4 + r.f)})`;
     g.beginPath();
-    g.arc(o.x, o.y, 18 + o.t * 150, 0, Math.PI * 2);
+    g.arc(r.x, r.y, 18 + r.t * 150, 0, Math.PI * 2);
     g.stroke();
   }
-  ondas = ondas.filter((o) => o.t < 1.1);
+  ripples = ripples.filter((r) => r.t < 1.1);
 
-  const fixos = bancada.objetos.filter((o) => !o.flutuando).sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx));
-  for (const o of fixos) {
+  const placed = workbench.objects.filter((o) => !o.floating).sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx));
+  for (const o of placed) {
     g.save();
     g.translate(o.x, o.y);
-    o.desenhar(g, env);
-    o.desenharAlca(g);
+    o.draw(g, env);
+    o.drawGrip(g);
     g.restore();
   }
 
-  bancada.desenharSoldas(g, dt);
+  workbench.drawLinks(g, dt);
 
-  // dedos-fantasma do laço
-  for (const [pid, f] of laco.fantasmas) {
-    const obj = bancada.buscar(f.id);
+  // ghost fingers of the gesture loop
+  for (const [pid, f] of loop.ghosts) {
+    const obj = workbench.find(f.id);
     if (!obj) continue;
-    const idade = t - f.t;
-    if (!f.vivo && idade > 0.4) { laco.fantasmas.delete(pid); continue; }
-    const a = f.vivo ? 0.9 : 0.9 * (1 - idade / 0.4);
+    const age = t - f.t;
+    if (!f.alive && age > 0.4) { loop.ghosts.delete(pid); continue; }
+    const a = f.alive ? 0.9 : 0.9 * (1 - age / 0.4);
     g.strokeStyle = `rgba(61,59,60,${a})`;
     g.fillStyle = `rgba(251,176,64,${a * 0.35})`;
     g.lineWidth = 2;
@@ -532,79 +547,79 @@ function desenhar(dt, t) {
     g.setLineDash([]);
   }
 
-  // objetos sendo carregados
-  for (const ent of ponteiros.values()) {
-    if (ent.modo === 'carga' && ent.obj.flutuando) {
-      const o = ent.obj;
+  // objects being carried
+  for (const entry of pointers.values()) {
+    if (entry.mode === 'carry' && entry.obj.floating) {
+      const o = entry.obj;
       g.save();
       g.translate(o.x, o.y);
       g.globalAlpha = 0.96;
-      o.desenhar(g, env);
-      o.desenharAlca(g);
+      o.draw(g, env);
+      o.drawGrip(g);
       g.restore();
     }
   }
 
-  // progresso do laço: varre o próprio botão
-  if (laco.estado === 'tocando') btLaco.style.setProperty('--fase', laco.fase(t).toFixed(3));
-  else if (laco.estado === 'gravando') { const b = batidaEm(t); btLaco.style.setProperty('--fase', (b - Math.floor(b)).toFixed(3)); }
+  // loop progress sweeps the button itself
+  if (loop.state === 'playing') loopButton.style.setProperty('--phase', loop.phase(t).toFixed(3));
+  else if (loop.state === 'recording') { const b = beatAt(t); loopButton.style.setProperty('--phase', (b - Math.floor(b)).toFixed(3)); }
 
-  if (ajuda) desenharAjuda();
-  if (!bancada.objetos.length) {
-    anotacao(g, 'a bancada está vazia: arraste objetos da gaveta', COLS * C / 2, ROWS * C / 2 - 20, { tam: 22, alinh: 'center' });
-    setaMao(g, COLS * C / 2, ROWS * C / 2 + 4, COLS * C / 2 - 30, ROWS * C + 10, { semente: 3 });
+  if (help) drawHelp();
+  if (!workbench.objects.length) {
+    annotation(g, 'a bancada está vazia: arraste objetos da gaveta', COLS * CELL / 2, ROWS * CELL / 2 - 20, { size: 22, align: 'center' });
+    handArrow(g, COLS * CELL / 2, ROWS * CELL / 2 + 4, COLS * CELL / 2 - 30, ROWS * CELL + 10, { seed: 3 });
   }
-  if (!motor.pronto) desenharConvite();
+  if (!engine.ready) drawWakeInvite();
 }
 
-function desenharConvite() {
+function drawWakeInvite() {
   g.fillStyle = 'rgba(228,230,231,0.72)';
-  g.fillRect(-C, -C, (COLS + 2) * C, (ROWS + 2) * C);
-  const cx = COLS * C / 2, cy = ROWS * C / 2;
-  g.fillStyle = COR.grafite;
-  retArred(g, cx - 220 + 8, cy - 46 + 8, 440, 92, 10);
+  g.fillRect(-CELL, -CELL, (COLS + 2) * CELL, (ROWS + 2) * CELL);
+  const cx = COLS * CELL / 2, cy = ROWS * CELL / 2;
+  g.fillStyle = COLOR.graphite;
+  roundRect(g, cx - 220 + 8, cy - 46 + 8, 440, 92, 10);
   g.fill();
-  g.fillStyle = COR.nevoaClara;
-  retArred(g, cx - 220, cy - 46, 440, 92, 10);
+  g.fillStyle = COLOR.mistLight;
+  roundRect(g, cx - 220, cy - 46, 440, 92, 10);
   g.fill();
-  anotacao(g, 'toque em qualquer lugar para acordar a bancada', cx, cy - 10, { tam: 20, alinh: 'center' });
-  g.font = `400 14px ${FONTE}`;
-  g.fillStyle = COR.grafite;
+  annotation(g, 'toque em qualquer lugar para acordar a bancada', cx, cy - 10, { size: 20, align: 'center' });
+  g.font = `400 14px ${FONT}`;
+  g.fillStyle = COLOR.graphite;
   g.textAlign = 'center';
   g.fillText('use fones ou caixas de som; o volume começa moderado', cx, cy + 20);
 }
 
-function quebrar(txt, larg) {
-  const linhas = [];
-  let atual = '';
-  for (const pal of txt.split(' ')) {
-    const tenta = atual ? atual + ' ' + pal : pal;
-    if (atual && g.measureText(tenta).width > larg) { linhas.push(atual); atual = pal; }
-    else atual = tenta;
+function wrap(txt, maxWidth) {
+  const lines = [];
+  let line = '';
+  for (const word of txt.split(' ')) {
+    const attempt = line ? line + ' ' + word : word;
+    if (line && g.measureText(attempt).width > maxWidth) { lines.push(line); line = word; }
+    else line = attempt;
   }
-  if (atual) linhas.push(atual);
-  return linhas;
+  if (line) lines.push(line);
+  return lines;
 }
 
-const cruza = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-function desenharAjuda() {
+function drawHelp() {
   g.save();
-  g.font = `oblique 500 13px ${FONTE}`;
-  const ocupados = bancada.objetos.filter((o) => !o.flutuando).map((o) => ({ x: o.x, y: o.y, w: o.W, h: o.H }));
-  const palco = { x: -C * 0.4, y: -C * 0.4, w: COLS * C + C * 0.8, h: ROWS * C + C * 0.8 };
-  const dentro = (r) => r.x >= palco.x && r.y >= palco.y && r.x + r.w <= palco.x + palco.w && r.y + r.h <= palco.y + palco.h;
-  const vistos = new Set();
-  // uma anotação por tipo de objeto, no primeiro lugar livre em volta dele
-  for (const o of bancada.objetos) {
+  g.font = `oblique 500 13px ${FONT}`;
+  const taken = workbench.objects.filter((o) => !o.floating).map((o) => ({ x: o.x, y: o.y, w: o.W, h: o.H }));
+  const stage = { x: -CELL * 0.4, y: -CELL * 0.4, w: COLS * CELL + CELL * 0.8, h: ROWS * CELL + CELL * 0.8 };
+  const inside = (r) => r.x >= stage.x && r.y >= stage.y && r.x + r.w <= stage.x + stage.w && r.y + r.h <= stage.y + stage.h;
+  const seen = new Set();
+  // one note per object type, in the first free place around it
+  for (const o of workbench.objects) {
     const T = o.constructor;
-    if (o.flutuando || vistos.has(T.tipo)) continue;
-    vistos.add(T.tipo);
-    const larg = Math.max(150, Math.min(230, o.W));
-    const linhas = quebrar(T.dica, larg);
-    const w = Math.max(...linhas.map((l) => g.measureText(l).width)) + 14;
-    const h = linhas.length * 17 + 8;
-    const cands = [
+    if (o.floating || seen.has(T.type)) continue;
+    seen.add(T.type);
+    const maxWidth = Math.max(150, Math.min(230, o.W));
+    const lines = wrap(T.hint, maxWidth);
+    const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 14;
+    const h = lines.length * 17 + 8;
+    const candidates = [
       { x: o.x, y: o.y - h - 6 },
       { x: o.x, y: o.y + o.H + 4 },
       { x: o.x + o.W + 6, y: o.y + 4 },
@@ -612,109 +627,109 @@ function desenharAjuda() {
       { x: o.x + o.W - w, y: o.y - h - 6 },
       { x: o.x + o.W - w, y: o.y + o.H + 4 },
     ].map((c) => ({ ...c, w, h }));
-    const r = cands.find((c) => dentro(c) && !ocupados.some((q) => cruza(c, q))) || cands[0];
-    ocupados.push(r);
+    const r = candidates.find((c) => inside(c) && !taken.some((q) => overlaps(c, q))) || candidates[0];
+    taken.push(r);
     g.fillStyle = 'rgba(242,243,243,0.94)';
-    retArred(g, r.x, r.y, r.w, r.h, 6);
+    roundRect(g, r.x, r.y, r.w, r.h, 6);
     g.fill();
     g.strokeStyle = 'rgba(61,59,60,0.35)';
     g.lineWidth = 1;
     g.stroke();
-    linhas.forEach((l, i) => anotacao(g, l, r.x + 7, r.y + 4 + 8.5 + i * 17, { tam: 13 }));
+    lines.forEach((l, i) => annotation(g, l, r.x + 7, r.y + 4 + 8.5 + i * 17, { size: 13 }));
   }
-  // diagrama das soldas, no primeiro vão livre da bancada
+  // diagram of the links, in the first free gap of the workbench
   const dw = 230, dh = 160;
-  let lugar = null;
-  for (let gy = ROWS - 2; gy >= 0 && !lugar; gy--) {
-    for (let gx = COLS - 3; gx >= 0 && !lugar; gx--) {
-      const c = { x: gx * C + (C * 3 - dw) / 2, y: gy * C + (C * 2 - dh) / 2, w: dw, h: dh };
-      if (!ocupados.some((q) => cruza(c, q))) lugar = c;
+  let spot = null;
+  for (let gy = ROWS - 2; gy >= 0 && !spot; gy--) {
+    for (let gx = COLS - 3; gx >= 0 && !spot; gx--) {
+      const c = { x: gx * CELL + (CELL * 3 - dw) / 2, y: gy * CELL + (CELL * 2 - dh) / 2, w: dw, h: dh };
+      if (!taken.some((q) => overlaps(c, q))) spot = c;
     }
   }
-  if (lugar) {
-    const bx = lugar.x + dw / 2 - 40, by = lugar.y + 58;
-    g.fillStyle = COR.nevoaClara;
-    retArred(g, lugar.x, lugar.y, dw, dh, 10);
+  if (spot) {
+    const bx = spot.x + dw / 2 - 40, by = spot.y + 58;
+    g.fillStyle = COLOR.mistLight;
+    roundRect(g, spot.x, spot.y, dw, dh, 10);
     g.fill();
-    g.strokeStyle = COR.grafite;
+    g.strokeStyle = COLOR.graphite;
     g.lineWidth = 1.5;
     g.stroke();
-    g.fillStyle = COR.ambar;
-    retArred(g, bx + 20, by + 8, 40, 40, 5);
+    g.fillStyle = COLOR.amber;
+    roundRect(g, bx + 20, by + 8, 40, 40, 5);
     g.fill();
-    anotacao(g, 'fonte', bx + 40, by + 28, { tam: 12, alinh: 'center' });
-    anotacao(g, LADOS.cima.rotulo, bx + 40, by - 6, { tam: 13, alinh: 'center' });
-    anotacao(g, LADOS.baixo.rotulo, bx + 40, by + 62, { tam: 13, alinh: 'center' });
-    anotacao(g, LADOS.esq.rotulo, bx + 12, by + 28, { tam: 13, alinh: 'right' });
-    anotacao(g, LADOS.dir.rotulo, bx + 68, by + 28, { tam: 13, alinh: 'left' });
-    anotacao(g, 'o lado onde o modulador encosta', bx + 40, lugar.y + 18, { tam: 12, alinh: 'center' });
-    anotacao(g, 'cubo no canto: arraste para mover', bx + 40, lugar.y + dh - 16, { tam: 12, alinh: 'center' });
+    annotation(g, 'fonte', bx + 40, by + 28, { size: 12, align: 'center' });
+    annotation(g, SIDES.top.label, bx + 40, by - 6, { size: 13, align: 'center' });
+    annotation(g, SIDES.bottom.label, bx + 40, by + 62, { size: 13, align: 'center' });
+    annotation(g, SIDES.left.label, bx + 12, by + 28, { size: 13, align: 'right' });
+    annotation(g, SIDES.right.label, bx + 68, by + 28, { size: 13, align: 'left' });
+    annotation(g, 'o lado onde o modulador encosta', bx + 40, spot.y + 18, { size: 12, align: 'center' });
+    annotation(g, 'cubo no canto: arraste para mover', bx + 40, spot.y + dh - 16, { size: 12, align: 'center' });
   }
   g.restore();
 }
 
-// extrusão do logo que respira com o som
-let profLogo = -1, nivelSuave = 0;
-function atualizarLogo() {
-  const n = motor.pronto ? motor.nivel() : 0;
-  nivelSuave = nivelSuave * 0.85 + n * 0.15;
-  const prof = Math.round(4 + limitar(nivelSuave * 40, 0, 9));
-  if (prof === profLogo) return;
-  profLogo = prof;
-  const camadas = [];
-  for (let i = 1; i <= prof; i++) camadas.push(`${i}px ${i}px 0 ${COR.grafite}`);
-  logo.style.textShadow = camadas.join(', ');
+// the logo's extrusion breathes with the sound
+let logoDepth = -1, smoothLevel = 0;
+function updateLogo() {
+  const n = engine.ready ? engine.level() : 0;
+  smoothLevel = smoothLevel * 0.85 + n * 0.15;
+  const depth = Math.round(4 + clamp(smoothLevel * 40, 0, 9));
+  if (depth === logoDepth) return;
+  logoDepth = depth;
+  const layers = [];
+  for (let i = 1; i <= depth; i++) layers.push(`${i}px ${i}px 0 ${COLOR.graphite}`);
+  logo.style.textShadow = layers.join(', ');
 }
 
-// ---------- laço principal ----------
+// ---------- main loop ----------
 
-let tAnt = agora();
-function quadro() {
-  const t = agora();
-  const dt = Math.min(0.05, Math.max(0, t - tAnt));
-  tAnt = t;
-  laco.atualizar(t, despachar);
-  for (const o of bancada.objetos) {
-    o.atualizar(dt, env);
-    o.levantado += ((o.flutuando ? 1 : 0) - o.levantado) * Math.min(1, dt * 14);
+let prevT = now();
+let shownLoopState = null;
+function frame() {
+  const t = now();
+  const dt = Math.min(0.05, Math.max(0, t - prevT));
+  prevT = t;
+  loop.update(t, dispatch);
+  for (const o of workbench.objects) {
+    o.update(dt, env);
+    o.lift += ((o.floating ? 1 : 0) - o.lift) * Math.min(1, dt * 14);
   }
-  for (const ent of ponteiros.values()) {
-    if (ent.modo === 'carga' && !bancada.objetos.includes(ent.obj)) {
-      ent.obj.levantado += ((ent.obj.flutuando ? 1 : 0) - ent.obj.levantado) * Math.min(1, dt * 14);
+  for (const entry of pointers.values()) {
+    if (entry.mode === 'carry' && !workbench.objects.includes(entry.obj)) {
+      entry.obj.lift += ((entry.obj.floating ? 1 : 0) - entry.obj.lift) * Math.min(1, dt * 14);
     }
   }
-  if (motor.pronto) {
-    for (const o of bancada.objetos) {
-      if (o.canal && !o.flutuando) o.canal.ajustar(bancada.parametros(o));
+  if (engine.ready) {
+    for (const o of workbench.objects) {
+      if (o.channel && !o.floating) o.channel.adjust(workbench.params(o));
     }
   }
-  if (gravando) txGravar.textContent = `parar ${Math.floor(t - inicioGravacao)}s`;
-  if (laco.estado !== btLaco.dataset.estadoVisto) { btLaco.dataset.estadoVisto = laco.estado; atualizarLaco(); }
-  desenhar(dt, t);
-  atualizarLogo();
-  if (mudou && t - ultimoSalvo > 1.2) {
-    salvarLocal(serializar());
-    mudou = false;
-    ultimoSalvo = t;
+  if (recording) recordLabel.textContent = `parar ${Math.floor(t - recordStart)}s`;
+  if (loop.state !== shownLoopState) { shownLoopState = loop.state; refreshLoopButton(); }
+  draw(dt, t);
+  updateLogo();
+  if (dirty && t - lastSaved > 1.2) {
+    saveLocal(serialize());
+    dirty = false;
+    lastSaved = t;
   }
-  requestAnimationFrame(quadro);
+  requestAnimationFrame(frame);
 }
 
-// ---------- início ----------
+// ---------- start ----------
 
-async function iniciar() {
-  const doLink = await lerDoLink();
-  const dados = doLink || lerLocal() || INICIAL;
-  carregar(dados);
-  if (doLink) {
-    history.replaceState(null, '', location.pathname + location.search);
-    salvarLocal(serializar());
-  }
-  montarGaveta({ aoPegar: pegarDaGaveta, aoAdicionar: adicionarPerto });
-  redimensionar();
-  atualizarLaco();
-  requestAnimationFrame(quadro);
-  document.fonts?.ready.then(() => montarGaveta({ aoPegar: pegarDaGaveta, aoAdicionar: adicionarPerto }));
+async function start() {
+  const fromLink = await readFromLink();
+  const data = fromLink || readLocal() || INITIAL;
+  load(data);
+  // save right away under the current key, so a migrated save is stored in the new format
+  if (fromLink) history.replaceState(null, '', location.pathname + location.search);
+  if (fromLink || data !== INITIAL) saveLocal(serialize());
+  buildDrawer({ onPick: pickFromDrawer, onAdd: addNearCenter });
+  resize();
+  refreshLoopButton();
+  requestAnimationFrame(frame);
+  document.fonts?.ready.then(() => buildDrawer({ onPick: pickFromDrawer, onAdd: addNearCenter }));
 }
 
-iniciar();
+start();

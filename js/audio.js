@@ -1,78 +1,81 @@
-// Motor de áudio: Web Audio puro.
-// Cada objeto que soa (fonte) ganha um Canal: filtro (brilho) -> ganho (volume) -> mestre,
-// com um envio para o espaço (reverberação). A altura (pitch) é aplicada a cada voz viva.
-// No original (ModulatedSampler.swift) a cadeia era a mesma ideia: Sampler -> EQ/Reverb -> mixer.
+// Audio engine: plain Web Audio.
+// Every source gets a Channel: filter (brightness) -> gain (volume) -> master,
+// with a send to the space (reverb). Pitch is applied to every live voice.
+// In the original (ModulatedSampler.swift) the chain was the same idea: Sampler -> EQ/Reverb -> mixer.
 
-import { hz, NOMES } from './music.js';
+import { hz, NOTE_NAMES } from './music.js';
 
-export const TIMBRES = {
+export const TIMBRES = ['tocada', 'bell', 'pluck', 'wind', 'drum'];
+
+// Visible labels, still in Portuguese until the interface is translated.
+export const TIMBRE_LABEL = {
   tocada: 'tocada',
-  sino: 'sino',
-  corda: 'corda',
-  sopro: 'sopro',
-  pele: 'pele',
+  bell: 'sino',
+  pluck: 'corda',
+  wind: 'sopro',
+  drum: 'pele',
 };
 
-export const TIMBRE_DESCRICAO = {
+export const TIMBRE_DESCRIPTION = {
   tocada: 'o sample original de 2014',
-  sino: 'FM metálico',
-  corda: 'corda dedilhada',
-  sopro: 'sustenta enquanto segura',
-  pele: 'percussão afinada',
+  bell: 'FM metálico',
+  pluck: 'corda dedilhada',
+  wind: 'sustenta enquanto segura',
+  drum: 'percussão afinada',
 };
 
-const MAX_VOZES = 56;
+const MAX_VOICES = 56;
 
-class Canal {
-  constructor(motor) {
-    const ctx = motor.ctx;
-    this.motor = motor;
-    this.filtro = ctx.createBiquadFilter();
-    this.filtro.type = 'lowpass';
-    this.filtro.frequency.value = 12000;
-    this.filtro.Q.value = 2.2;
+class Channel {
+  constructor(engine) {
+    const ctx = engine.ctx;
+    this.engine = engine;
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = 'lowpass';
+    this.filter.frequency.value = 12000;
+    this.filter.Q.value = 2.2;
     this.volume = ctx.createGain();
     this.volume.gain.value = 0.85;
-    this.envio = ctx.createGain();
-    this.envio.gain.value = 0.18;
-    this.entrada = this.filtro;
-    this.filtro.connect(this.volume);
-    this.volume.connect(motor.soma);
-    this.volume.connect(this.envio);
-    this.envio.connect(motor.espaco);
-    this.vozes = new Set();
-    this.semitons = 0;
-    this.nivel = 0; // envelope visual
+    this.send = ctx.createGain();
+    this.send.gain.value = 0.18;
+    this.input = this.filter;
+    this.filter.connect(this.volume);
+    this.volume.connect(engine.bus);
+    this.volume.connect(this.send);
+    this.send.connect(engine.space);
+    this.voices = new Set();
+    this.semitones = 0;
+    this.level = 0; // visual envelope
   }
 
-  ajustar({ volume, altura, espaco, brilho }) {
-    const t = this.motor.ctx.currentTime;
+  adjust({ volume, pitch, space, brightness }) {
+    const t = this.engine.ctx.currentTime;
     this.volume.gain.setTargetAtTime(volume * volume * 1.05, t, 0.025);
-    this.envio.gain.setTargetAtTime(espaco * 0.95, t, 0.04);
-    const corte = 140 * Math.pow(2, brilho * 7.1);
-    this.filtro.frequency.setTargetAtTime(Math.min(corte, 19000), t, 0.03);
-    if (Math.abs(altura - this.semitons) > 0.001) {
-      this.semitons = altura;
-      for (const v of this.vozes) v.desafinar(altura * 100);
+    this.send.gain.setTargetAtTime(space * 0.95, t, 0.04);
+    const cutoff = 140 * Math.pow(2, brightness * 7.1);
+    this.filter.frequency.setTargetAtTime(Math.min(cutoff, 19000), t, 0.03);
+    if (Math.abs(pitch - this.semitones) > 0.001) {
+      this.semitones = pitch;
+      for (const v of this.voices) v.detune(pitch * 100);
     }
   }
 
-  desligar() {
-    for (const v of this.vozes) v.parar(0.05);
-    try { this.volume.disconnect(); this.envio.disconnect(); } catch { /* já desligado */ }
+  disconnect() {
+    for (const v of this.voices) v.stop(0.05);
+    try { this.volume.disconnect(); this.send.disconnect(); } catch { /* already disconnected */ }
   }
 }
 
-export class Motor {
+export class Engine {
   constructor() {
     this.ctx = null;
-    this.amostras = new Map(); // midi -> AudioBuffer
-    this.vozes = [];
-    this.pronto = false;
-    this.ouvintes = new Set();
+    this.samples = new Map(); // midi -> AudioBuffer
+    this.voices = [];
+    this.ready = false;
+    this.listeners = new Set();
   }
 
-  iniciar() {
+  start() {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') this.ctx.resume();
       return;
@@ -80,8 +83,8 @@ export class Motor {
     const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     this.ctx = ctx;
 
-    this.soma = ctx.createGain();
-    this.soma.gain.value = 0.55;
+    this.bus = ctx.createGain();
+    this.bus.gain.value = 0.55;
 
     this.compressor = ctx.createDynamicsCompressor();
     this.compressor.threshold.value = -16;
@@ -90,54 +93,54 @@ export class Motor {
     this.compressor.attack.value = 0.004;
     this.compressor.release.value = 0.2;
 
-    this.mestre = ctx.createGain();
-    this.mestre.gain.value = 0.95;
+    this.master = ctx.createGain();
+    this.master.gain.value = 0.95;
 
-    this.espaco = ctx.createConvolver();
-    this.espaco.buffer = this.respostaImpulso(3.4);
-    const retorno = ctx.createGain();
-    retorno.gain.value = 0.7;
-    this.espaco.connect(retorno);
-    retorno.connect(this.compressor);
+    this.space = ctx.createConvolver();
+    this.space.buffer = this.impulseResponse(3.4);
+    const ret = ctx.createGain();
+    ret.gain.value = 0.7;
+    this.space.connect(ret);
+    ret.connect(this.compressor);
 
-    this.soma.connect(this.compressor);
-    this.compressor.connect(this.mestre);
-    this.mestre.connect(ctx.destination);
+    this.bus.connect(this.compressor);
+    this.compressor.connect(this.master);
+    this.master.connect(ctx.destination);
 
-    this.analisador = ctx.createAnalyser();
-    this.analisador.fftSize = 1024;
-    this.mestre.connect(this.analisador);
-    this.dadosNivel = new Float32Array(this.analisador.fftSize);
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.master.connect(this.analyser);
+    this.levelData = new Float32Array(this.analyser.fftSize);
 
-    this.ruido = this.criarRuido(1.5);
-    this.carregarAmostras();
-    this.pronto = true;
-    for (const f of this.ouvintes) f();
+    this.noise = this.createNoise(1.5);
+    this.loadSamples();
+    this.ready = true;
+    for (const f of this.listeners) f();
   }
 
-  aoIniciar(f) { this.ouvintes.add(f); }
+  onStart(f) { this.listeners.add(f); }
 
-  nivel() {
-    if (!this.analisador) return 0;
-    this.analisador.getFloatTimeDomainData(this.dadosNivel);
+  level() {
+    if (!this.analyser) return 0;
+    this.analyser.getFloatTimeDomainData(this.levelData);
     let s = 0;
-    for (let i = 0; i < this.dadosNivel.length; i += 4) s += this.dadosNivel[i] * this.dadosNivel[i];
-    return Math.sqrt(s / (this.dadosNivel.length / 4));
+    for (let i = 0; i < this.levelData.length; i += 4) s += this.levelData[i] * this.levelData[i];
+    return Math.sqrt(s / (this.levelData.length / 4));
   }
 
-  respostaImpulso(seg) {
+  impulseResponse(seconds) {
     const ctx = this.ctx;
-    const n = Math.floor(ctx.sampleRate * seg);
+    const n = Math.floor(ctx.sampleRate * seconds);
     const buf = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = buf.getChannelData(c);
       for (let i = 0; i < n; i++) {
         const x = i / n;
-        // pré-atraso curto e cauda que escurece
+        // short pre delay and a tail that darkens
         const env = i < 600 ? i / 600 : Math.pow(1 - x, 3.2);
         d[i] = (Math.random() * 2 - 1) * env * (0.6 + 0.4 * Math.random());
       }
-      // escurece a cauda com um filtro de um polo
+      // darken the tail with a one pole filter
       let y = 0;
       for (let i = 0; i < n; i++) {
         const k = 0.55 + 0.4 * (i / n);
@@ -148,190 +151,190 @@ export class Motor {
     return buf;
   }
 
-  criarRuido(seg) {
-    const n = Math.floor(this.ctx.sampleRate * seg);
+  createNoise(seconds) {
+    const n = Math.floor(this.ctx.sampleRate * seconds);
     const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     return buf;
   }
 
-  async carregarAmostras() {
-    const tarefas = [];
-    for (let oit = 3; oit <= 4; oit++) {
+  async loadSamples() {
+    const jobs = [];
+    for (let oct = 3; oct <= 4; oct++) {
       for (let i = 0; i < 12; i++) {
-        const nome = NOMES[i].replace('♯', 's') + oit;
-        const midi = 12 * (oit + 1) + i;
-        tarefas.push(
-          fetch(`assets/sounds/${nome}.mp3`)
+        const name = NOTE_NAMES[i].replace('♯', 's') + oct;
+        const midi = 12 * (oct + 1) + i;
+        jobs.push(
+          fetch(`assets/sounds/${name}.mp3`)
             .then((r) => r.arrayBuffer())
             .then((ab) => this.ctx.decodeAudioData(ab))
-            .then((buf) => this.amostras.set(midi, buf))
+            .then((buf) => this.samples.set(midi, buf))
             .catch(() => {}),
         );
       }
     }
-    await Promise.all(tarefas);
+    await Promise.all(jobs);
   }
 
-  criarCanal() {
-    return new Canal(this);
+  createChannel() {
+    return new Channel(this);
   }
 
-  // Toca uma nota. Retorna uma voz com parar() e desafinar().
-  // opcoes: { vel (0..1), dur (s, opcional), taxa (fator de taxa extra) }
-  tocar(canal, timbre, midi, opcoes = {}) {
-    if (!this.ctx || !canal) return null;
-    const vel = Math.max(0.05, Math.min(1, opcoes.vel ?? 0.85));
-    let voz;
+  // Plays a note. Returns a voice with stop(), detune() and rate().
+  // options: { vel (0..1), dur (seconds, optional), steel (string material), rate (extra playback rate factor) }
+  play(channel, timbre, midi, options = {}) {
+    if (!this.ctx || !channel) return null;
+    const vel = Math.max(0.05, Math.min(1, options.vel ?? 0.85));
+    let voice;
     switch (timbre) {
-      case 'sino': voz = this.vozSino(canal, midi, vel); break;
-      case 'corda': voz = this.vozCorda(canal, midi, vel, opcoes); break;
-      case 'sopro': voz = this.vozSopro(canal, midi, vel); break;
-      case 'pele': voz = this.vozPele(canal, midi, vel); break;
-      default: voz = this.vozAmostra(canal, midi, vel); break;
+      case 'bell': voice = this.bellVoice(channel, midi, vel); break;
+      case 'pluck': voice = this.pluckVoice(channel, midi, vel, options); break;
+      case 'wind': voice = this.windVoice(channel, midi, vel); break;
+      case 'drum': voice = this.drumVoice(channel, midi, vel); break;
+      default: voice = this.sampleVoice(channel, midi, vel); break;
     }
-    if (!voz) return null;
-    voz.canal = canal;
-    voz.desafinar(canal.semitons * 100, true);
-    canal.vozes.add(voz);
-    canal.nivel = Math.max(canal.nivel, vel);
-    this.vozes.push(voz);
-    if (this.vozes.length > MAX_VOZES) {
-      const velha = this.vozes.shift();
-      velha.parar(0.04);
+    if (!voice) return null;
+    voice.channel = channel;
+    voice.detune(channel.semitones * 100, true);
+    channel.voices.add(voice);
+    channel.level = Math.max(channel.level, vel);
+    this.voices.push(voice);
+    if (this.voices.length > MAX_VOICES) {
+      const oldest = this.voices.shift();
+      oldest.stop(0.04);
     }
-    if (opcoes.dur) voz.parar(undefined, this.ctx.currentTime + opcoes.dur);
-    return voz;
+    if (options.dur) voice.stop(undefined, this.ctx.currentTime + options.dur);
+    return voice;
   }
 
-  // Envolve nós de uma voz num objeto comum
-  montarVoz(canal, saida, fontes, params, liberacao, aoFim) {
-    const motor = this;
-    let encerrada = false;
-    const voz = {
-      parar(rel = liberacao, quando) {
-        if (encerrada) return;
-        const t = Math.max(motor.ctx.currentTime, quando ?? 0);
-        saida.gain.cancelScheduledValues(t);
-        saida.gain.setValueAtTime(saida.gain.value, t);
-        saida.gain.setTargetAtTime(0, t, rel / 4);
-        for (const f of fontes) {
-          try { f.stop(t + rel + 0.1); } catch { /* já parada */ }
+  // Wraps the nodes of a voice in a common object
+  buildVoice(channel, output, sources, params, release, onEnd) {
+    const engine = this;
+    let ended = false;
+    const voice = {
+      stop(rel = release, when) {
+        if (ended) return;
+        const t = Math.max(engine.ctx.currentTime, when ?? 0);
+        output.gain.cancelScheduledValues(t);
+        output.gain.setValueAtTime(output.gain.value, t);
+        output.gain.setTargetAtTime(0, t, rel / 4);
+        for (const s of sources) {
+          try { s.stop(t + rel + 0.1); } catch { /* already stopped */ }
         }
-        if (quando === undefined) encerrada = true;
+        if (when === undefined) ended = true;
       },
-      desafinar(cents, imediato = false) {
-        const t = motor.ctx.currentTime;
+      detune(cents, immediate = false) {
+        const t = engine.ctx.currentTime;
         for (const p of params) {
-          if (imediato) p.setValueAtTime(cents, t);
+          if (immediate) p.setValueAtTime(cents, t);
           else p.setTargetAtTime(cents, t, 0.018);
         }
       },
-      taxa(fator) {
-        for (const f of fontes) {
-          if (f.playbackRate) f.playbackRate.setTargetAtTime(f._taxaBase * fator, motor.ctx.currentTime, 0.02);
+      rate(factor) {
+        for (const s of sources) {
+          if (s.playbackRate) s.playbackRate.setTargetAtTime(s._baseRate * factor, engine.ctx.currentTime, 0.02);
         }
       },
     };
-    fontes[0].onended = () => {
-      encerrada = true;
-      canal.vozes.delete(voz);
-      const i = motor.vozes.indexOf(voz);
-      if (i >= 0) motor.vozes.splice(i, 1);
-      try { saida.disconnect(); } catch { /* ok */ }
-      aoFim?.();
+    sources[0].onended = () => {
+      ended = true;
+      channel.voices.delete(voice);
+      const i = engine.voices.indexOf(voice);
+      if (i >= 0) engine.voices.splice(i, 1);
+      try { output.disconnect(); } catch { /* ok */ }
+      onEnd?.();
     };
-    return voz;
+    return voice;
   }
 
-  vozAmostra(canal, midi, vel) {
+  sampleVoice(channel, midi, vel) {
     const ctx = this.ctx;
-    if (this.amostras.size === 0) return this.vozSino(canal, midi, vel);
-    // amostra mais próxima
-    let melhor = null, dist = 99;
-    for (const m of this.amostras.keys()) {
+    if (this.samples.size === 0) return this.bellVoice(channel, midi, vel);
+    // nearest sample
+    let best = null, dist = 99;
+    for (const m of this.samples.keys()) {
       const d = Math.abs(m - midi);
-      if (d < dist) { dist = d; melhor = m; }
+      if (d < dist) { dist = d; best = m; }
     }
     const src = ctx.createBufferSource();
-    src.buffer = this.amostras.get(melhor);
-    src._taxaBase = Math.pow(2, (midi - melhor) / 12);
-    src.playbackRate.value = src._taxaBase;
+    src.buffer = this.samples.get(best);
+    src._baseRate = Math.pow(2, (midi - best) / 12);
+    src.playbackRate.value = src._baseRate;
     const g = ctx.createGain();
     const t = ctx.currentTime;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vel * 1.8, t + 0.006);
-    src.connect(g).connect(canal.entrada);
+    src.connect(g).connect(channel.input);
     src.start(t);
-    return this.montarVoz(canal, g, [src], [src.detune], 0.45);
+    return this.buildVoice(channel, g, [src], [src.detune], 0.45);
   }
 
-  vozSino(canal, midi, vel) {
+  bellVoice(channel, midi, vel) {
     const ctx = this.ctx;
     const f = hz(midi);
     const t = ctx.currentTime;
     const car = ctx.createOscillator();
     const mod = ctx.createOscillator();
-    const indice = ctx.createGain();
+    const index = ctx.createGain();
     car.frequency.value = f;
     mod.frequency.value = f * 3.502;
-    indice.gain.setValueAtTime(f * (2.2 + vel * 3), t);
-    indice.gain.exponentialRampToValueAtTime(f * 0.15, t + 1.6);
-    mod.connect(indice).connect(car.frequency);
+    index.gain.setValueAtTime(f * (2.2 + vel * 3), t);
+    index.gain.exponentialRampToValueAtTime(f * 0.15, t + 1.6);
+    mod.connect(index).connect(car.frequency);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vel * 0.36, t + 0.003);
     g.gain.setTargetAtTime(0, t + 0.01, 1.1);
-    car.connect(g).connect(canal.entrada);
+    car.connect(g).connect(channel.input);
     car.start(t); mod.start(t);
     car.stop(t + 6); mod.stop(t + 6);
-    return this.montarVoz(canal, g, [car, mod], [car.detune, mod.detune], 0.6);
+    return this.buildVoice(channel, g, [car, mod], [car.detune, mod.detune], 0.6);
   }
 
-  // Karplus-Strong calculado na hora, tocado como buffer: permite dobrar a altura pela taxa
-  vozCorda(canal, midi, vel, opcoes = {}) {
+  // Karplus-Strong computed on the spot and played as a buffer, so pitch can be bent through the rate
+  pluckVoice(channel, midi, vel, options = {}) {
     const ctx = this.ctx;
     const sr = ctx.sampleRate;
     const f = hz(midi);
     const N = Math.max(2, Math.floor(sr / f));
-    const dur = opcoes.aco ? 5.5 : 3.6;
+    const dur = options.steel ? 5.5 : 3.6;
     const n = Math.floor(sr * dur);
     const buf = ctx.createBuffer(1, n, sr);
     const d = buf.getChannelData(0);
-    const linha = new Float32Array(N);
-    // excitação: ruído suavizado conforme a força do dedilhado
+    const line = new Float32Array(N);
+    // excitation: noise smoothed according to how hard the string is plucked
     let y = 0;
-    const suave = 0.75 - vel * 0.55;
+    const smooth = 0.75 - vel * 0.55;
     for (let i = 0; i < N; i++) {
-      y = y * suave + (Math.random() * 2 - 1) * (1 - suave);
-      linha[i] = y;
+      y = y * smooth + (Math.random() * 2 - 1) * (1 - smooth);
+      line[i] = y;
     }
-    const perda = opcoes.aco ? 0.9985 : 0.9955;
-    const mistura = opcoes.aco ? 0.42 : 0.5;
+    const loss = options.steel ? 0.9985 : 0.9955;
+    const blend = options.steel ? 0.42 : 0.5;
     let p = 0;
     for (let i = 0; i < n; i++) {
-      const atual = linha[p];
-      const prox = linha[(p + 1) % N];
-      const novo = perda * ((1 - mistura) * atual + mistura * prox);
-      d[i] = atual;
-      linha[p] = novo;
+      const cur = line[p];
+      const next = line[(p + 1) % N];
+      const fresh = loss * ((1 - blend) * cur + blend * next);
+      d[i] = cur;
+      line[p] = fresh;
       p = (p + 1) % N;
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    const f0 = sr / (N + mistura);
-    src._taxaBase = f / f0;
-    src.playbackRate.value = src._taxaBase * (opcoes.taxa ?? 1);
+    const f0 = sr / (N + blend);
+    src._baseRate = f / f0;
+    src.playbackRate.value = src._baseRate * (options.rate ?? 1);
     const g = ctx.createGain();
     const t = ctx.currentTime;
     g.gain.setValueAtTime(vel * 1.1, t);
-    src.connect(g).connect(canal.entrada);
+    src.connect(g).connect(channel.input);
     src.start(t);
-    return this.montarVoz(canal, g, [src], [src.detune], 0.12);
+    return this.buildVoice(channel, g, [src], [src.detune], 0.12);
   }
 
-  vozSopro(canal, midi, vel) {
+  windVoice(channel, midi, vel) {
     const ctx = this.ctx;
     const f = hz(midi);
     const t = ctx.currentTime;
@@ -341,34 +344,34 @@ export class Motor {
     a.type = 'sawtooth'; b.type = 'sawtooth'; sub.type = 'triangle';
     a.frequency.value = f; b.frequency.value = f; sub.frequency.value = f / 2;
     a.detune.value = 0; b.detune.value = 0;
-    const filtro = ctx.createBiquadFilter();
-    filtro.type = 'lowpass';
-    filtro.Q.value = 1.4;
-    filtro.frequency.setValueAtTime(f * 1.2, t);
-    filtro.frequency.linearRampToValueAtTime(f * (3 + vel * 5), t + 0.35);
-    const mix = ctx.createGain();
-    mix.gain.value = 0.22;
-    const subG = ctx.createGain();
-    subG.gain.value = 0.35;
-    a.connect(mix); b.connect(mix); sub.connect(subG).connect(mix);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 1.4;
+    filter.frequency.setValueAtTime(f * 1.2, t);
+    filter.frequency.linearRampToValueAtTime(f * (3 + vel * 5), t + 0.35);
+    const sum = ctx.createGain();
+    sum.gain.value = 0.22;
+    const subGain = ctx.createGain();
+    subGain.gain.value = 0.35;
+    a.connect(sum); b.connect(sum); sub.connect(subGain).connect(sum);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vel * 1.35, t + 0.18);
-    mix.connect(filtro).connect(g).connect(canal.entrada);
+    sum.connect(filter).connect(g).connect(channel.input);
     a.start(t); b.start(t); sub.start(t);
-    // desafinação fixa entre os dois serrotes é somada ao pitch-bend pelo parâmetro detune
-    const voz = this.montarVoz(canal, g, [a, b, sub], [], 0.9);
-    voz.desafinar = (cents, imediato) => {
+    // the fixed detune between the two sawtooths is added to the pitch bend through the detune param
+    const voice = this.buildVoice(channel, g, [a, b, sub], [], 0.9);
+    voice.detune = (cents, immediate) => {
       const tt = ctx.currentTime;
-      const alvo = [[a.detune, cents + 7], [b.detune, cents - 7], [sub.detune, cents]];
-      for (const [p, v] of alvo) {
-        if (imediato) p.setValueAtTime(v, tt); else p.setTargetAtTime(v, tt, 0.018);
+      const targets = [[a.detune, cents + 7], [b.detune, cents - 7], [sub.detune, cents]];
+      for (const [p, v] of targets) {
+        if (immediate) p.setValueAtTime(v, tt); else p.setTargetAtTime(v, tt, 0.018);
       }
     };
-    return voz;
+    return voice;
   }
 
-  vozPele(canal, midi, vel) {
+  drumVoice(channel, midi, vel) {
     const ctx = this.ctx;
     const f = hz(midi);
     const t = ctx.currentTime;
@@ -380,9 +383,9 @@ export class Motor {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(vel * 0.5, t + 0.002);
     g.gain.setTargetAtTime(0, t + 0.004, 0.11 + 0.08 * (1 - f / 1000));
-    // estalo de ruído
+    // noise click
     const r = ctx.createBufferSource();
-    r.buffer = this.ruido;
+    r.buffer = this.noise;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = Math.min(9000, f * 4);
@@ -391,44 +394,44 @@ export class Motor {
     rg.gain.setValueAtTime(vel * 0.26, t);
     rg.gain.setTargetAtTime(0, t, 0.018);
     r.connect(bp).connect(rg).connect(g);
-    o.connect(g).connect(canal.entrada);
+    o.connect(g).connect(channel.input);
     o.start(t); r.start(t);
     o.stop(t + 1.6); r.stop(t + 0.3);
-    return this.montarVoz(canal, g, [o, r], [o.detune], 0.08);
+    return this.buildVoice(channel, g, [o, r], [o.detune], 0.08);
   }
 
-  // ---------- gravação ----------
+  // ---------- recording ----------
 
-  iniciarGravacao() {
+  startRecording() {
     if (!this.ctx) return false;
-    if (!this.destinoGravacao) {
-      this.destinoGravacao = this.ctx.createMediaStreamDestination();
-      this.mestre.connect(this.destinoGravacao);
+    if (!this.recordingDestination) {
+      this.recordingDestination = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.recordingDestination);
     }
-    const tipos = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-    const tipo = tipos.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+    const type = types.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
     try {
-      this.gravador = new MediaRecorder(this.destinoGravacao.stream, tipo ? { mimeType: tipo, audioBitsPerSecond: 192000 } : undefined);
+      this.recorder = new MediaRecorder(this.recordingDestination.stream, type ? { mimeType: type, audioBitsPerSecond: 192000 } : undefined);
     } catch {
       return false;
     }
-    this.pedacos = [];
-    this.gravador.ondataavailable = (e) => { if (e.data.size) this.pedacos.push(e.data); };
-    this.gravador.start(250);
+    this.chunks = [];
+    this.recorder.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
+    this.recorder.start(250);
     return true;
   }
 
-  pararGravacao() {
+  stopRecording() {
     return new Promise((resolve) => {
-      if (!this.gravador) return resolve(null);
-      this.gravador.onstop = () => {
-        const tipo = this.gravador.mimeType || 'audio/webm';
-        resolve(new Blob(this.pedacos, { type: tipo }));
-        this.gravador = null;
+      if (!this.recorder) return resolve(null);
+      this.recorder.onstop = () => {
+        const type = this.recorder.mimeType || 'audio/webm';
+        resolve(new Blob(this.chunks, { type }));
+        this.recorder = null;
       };
-      this.gravador.stop();
+      this.recorder.stop();
     });
   }
 }
 
-export const motor = new Motor();
+export const engine = new Engine();
