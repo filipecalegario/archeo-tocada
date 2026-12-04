@@ -3,13 +3,14 @@
 
 import { CELL, COLS, ROWS } from './objects/base.js';
 import { COLOR, roundRect, clamp, FONT } from './draw.js';
+import { t } from './i18n/index.js';
 
-// label is visible text, Portuguese until the interface is translated
+// label is a key in js/i18n
 export const SIDES = {
-  top: { param: 'volume', label: 'volume', default: 0.85 },
-  bottom: { param: 'pitch', label: 'altura', default: 0.5 },
-  left: { param: 'space', label: 'espaço', default: 0.18 },
-  right: { param: 'brightness', label: 'brilho', default: 0.86 },
+  top: { param: 'volume', label: 'link.volume', default: 0.85 },
+  bottom: { param: 'pitch', label: 'link.pitch', default: 0.5 },
+  left: { param: 'space', label: 'link.space', default: 0.18 },
+  right: { param: 'brightness', label: 'link.brightness', default: 0.86 },
 };
 
 export class Workbench {
@@ -128,7 +129,10 @@ export class Workbench {
       ln.last = v;
       ln.pulse = Math.max(0, ln.pulse - dt * 1.5);
       const horizontal = ln.side === 'top' || ln.side === 'bottom';
-      const w = 66, h = 18;
+      g.font = `600 11px ${FONT}`;
+      const label = t(SIDES[ln.side].label);
+      // the plate grows with its label, which is longer in some languages
+      const w = Math.max(66, Math.ceil(g.measureText(label).width) + 18), h = 18;
       const x = ln.x - w / 2;
       const y = ln.y - h / 2 - (horizontal ? 1.5 : 0);
       // the link: a small plate across the gap
@@ -143,11 +147,10 @@ export class Workbench {
       g.fillStyle = COLOR.amber;
       roundRect(g, x + 2, y + 2, Math.max(4, (w - 4) * clamp(bv)), h - 4, 7);
       g.fill();
-      g.font = `600 11px ${FONT}`;
       g.fillStyle = COLOR.graphite;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(SIDES[ln.side].label, x + w / 2, y + h / 2 + 0.5);
+      g.fillText(label, x + w / 2, y + h / 2 + 0.5);
     }
     g.restore();
   }

@@ -1,5 +1,5 @@
 // Tocada: the workbench. Ties together the audio engine, objects, multitouch input, scenes, gesture loop and drawing.
-// Visible text is still Portuguese until the interface is translated.
+// Every visible text comes from js/i18n through t().
 
 import { engine } from './audio.js';
 import { music, NOTE_NAMES, SCALES, setTempo, beatAt } from './music.js';
@@ -9,7 +9,8 @@ import { TYPES, create } from './objects/index.js';
 import { Note } from './objects/sources.js';
 import { GestureLoop } from './loop.js';
 import { COLOR, CUBES, roundRect, annotation, handArrow, clamp, FONT } from './draw.js';
-import { buildDrawer, openPopover, closePopover, openPopoverObject, notify } from './ui.js';
+import { buildDrawer, openPopover, closePopover, openPopoverObject, refreshPopover, notify } from './ui.js';
+import { t, LANGUAGES, language, setLanguage, initialLanguage, onLanguageChange } from './i18n/index.js';
 import { saveLocal, readLocal, linkFor, readFromLink, migrateSave, SAVE_VERSION } from './storage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -127,7 +128,7 @@ let lastGrip = { obj: null, t: 0 };
 function wake() {
   if (!engine.ready) {
     engine.start();
-    notify('a bancada acordou');
+    notify(t('message.woke'));
   } else engine.start();
 }
 
@@ -263,7 +264,7 @@ function drop(entry, e) {
   if (overDrawer(e)) {
     obj.floating = null;
     if (onWorkbench) workbench.remove(obj);
-    notify(`${obj.constructor.label} voltou para a gaveta`);
+    notify(t('message.returned', obj.constructor.label));
     markDirty();
     return;
   }
@@ -273,7 +274,7 @@ function drop(entry, e) {
     obj.gx = gx; obj.gy = gy;
   } else if (entry.isNew) {
     const spot = workbench.freeSpotNear(obj, gx, gy);
-    if (!spot) { notify('não há espaço na bancada'); return; }
+    if (!spot) { notify(t('message.noSpace')); return; }
     obj.gx = spot.gx; obj.gy = spot.gy;
   } else {
     obj.gx = entry.gx0; obj.gy = entry.gy0;
@@ -291,11 +292,11 @@ function pickFromDrawer(type, e) {
 function addNearCenter(type) {
   const obj = new TYPES[type]({});
   const spot = workbench.freeSpotNear(obj, Math.floor((COLS - obj.w) / 2), Math.floor((ROWS - obj.h) / 2));
-  if (!spot) { notify('não há espaço na bancada'); return; }
+  if (!spot) { notify(t('message.noSpace')); return; }
   obj.gx = spot.gx; obj.gy = spot.gy;
   workbench.add(obj);
   wake();
-  notify(`${obj.constructor.label} na bancada`);
+  notify(t('message.added', obj.constructor.label));
   markDirty();
 }
 
@@ -306,20 +307,9 @@ const popoverHandlers = {
 
 // ---------- top bar ----------
 
-// visible scale names, Portuguese until the interface is translated
-const SCALE_LABEL = {
-  'major': 'maior',
-  'minor': 'menor',
-  'dorian': 'dórica',
-  'mixolydian': 'mixolídia',
-  'major pentatonic': 'pentatônica',
-  'minor pentatonic': 'menor pentatônica',
-  'whole tone': 'tons inteiros',
-};
-
 const tonicSelect = $('#tonic'), modeSelect = $('#mode'), bpmInput = $('#bpm');
 NOTE_NAMES.forEach((n, i) => tonicSelect.add(new Option(n, String(i))));
-Object.keys(SCALES).forEach((m) => modeSelect.add(new Option(SCALE_LABEL[m] ?? m, m)));
+Object.keys(SCALES).forEach((m) => modeSelect.add(new Option(t(`scale.${m}`), m)));
 
 function syncBar() {
   tonicSelect.value = String(music.tonic);
@@ -349,11 +339,11 @@ function toggleLoop() {
 function refreshLoopButton() {
   const s = loop.state;
   loopButton.dataset.state = s;
-  loopLabel.textContent = s === 'empty' ? 'laço'
-    : s === 'armed' ? 'toque algo'
-      : s === 'recording' ? 'fechar laço'
-        : `laço de ${loop.bars} ${loop.bars === 1 ? 'compasso' : 'compassos'}`;
-  loopButton.title = s === 'playing' ? 'Clique para apagar o laço' : 'Grava seus gestos na bancada e repete em laço';
+  loopLabel.textContent = s === 'empty' ? t('bar.loop')
+    : s === 'armed' ? t('bar.loop.armed')
+      : s === 'recording' ? t('bar.loop.recording')
+        : t('bar.loop.playing', loop.bars);
+  loopButton.title = t(s === 'playing' ? 'bar.loop.titlePlaying' : 'bar.loop.title');
 }
 loopButton.addEventListener('click', toggleLoop);
 
@@ -363,14 +353,14 @@ let recording = false, recordStart = 0;
 recordButton.addEventListener('click', async () => {
   wake();
   if (!recording) {
-    if (!engine.startRecording()) { notify('este navegador não grava áudio'); return; }
+    if (!engine.startRecording()) { notify(t('message.noRecording')); return; }
     recording = true;
     recordStart = now();
     recordButton.dataset.state = 'recording';
   } else {
     recording = false;
     recordButton.dataset.state = '';
-    recordLabel.textContent = 'gravar';
+    recordLabel.textContent = t('bar.record');
     const blob = await engine.stopRecording();
     if (!blob) return;
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
@@ -381,7 +371,7 @@ recordButton.addEventListener('click', async () => {
     a.download = `tocada-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    notify('gravação baixada');
+    notify(t('message.recordingSaved'));
   }
 });
 
@@ -390,10 +380,10 @@ $('#link').addEventListener('click', async () => {
   const url = await linkFor(serialize());
   try {
     await navigator.clipboard.writeText(url);
-    notify('link copiado: quem abrir recebe esta bancada');
+    notify(t('message.linkCopied'));
   } catch {
     history.replaceState(null, '', url);
-    notify('link pronto na barra de endereço');
+    notify(t('message.linkInAddressBar'));
   }
 });
 
@@ -434,7 +424,7 @@ function drawScenes() {
   sceneButtons.forEach((b, i) => {
     b.dataset.filled = String(!!scenes[i]);
     b.dataset.current = String(currentScene === i);
-    b.setAttribute('aria-label', scenes[i] ? `Cena ${i + 1}: clique para voltar, segure para regravar` : `Cena ${i + 1} vazia: clique para guardar`);
+    b.setAttribute('aria-label', t(scenes[i] ? 'scene.filled' : 'scene.empty', i + 1));
     b.title = b.getAttribute('aria-label');
   });
 }
@@ -448,7 +438,7 @@ function storeScene(i) {
   scenes[i] = scene;
   currentScene = i;
   drawScenes();
-  notify(`cena ${i + 1} guardada`);
+  notify(t('scene.stored', i + 1));
   markDirty();
 }
 
@@ -458,7 +448,7 @@ function recallScene(i) {
   for (const o of workbench.objects) if (scene[o.id]) o.restore(scene[o.id]);
   currentScene = i;
   drawScenes();
-  notify(`cena ${i + 1}`, 1000);
+  notify(t('scene.recalled', i + 1), 1000);
 }
 
 // keyboard
@@ -566,7 +556,7 @@ function draw(dt, t) {
 
   if (help) drawHelp();
   if (!workbench.objects.length) {
-    annotation(g, 'a bancada está vazia: arraste objetos da gaveta', COLS * CELL / 2, ROWS * CELL / 2 - 20, { size: 22, align: 'center' });
+    annotation(g, t('canvas.empty'), COLS * CELL / 2, ROWS * CELL / 2 - 20, { size: 22, align: 'center' });
     handArrow(g, COLS * CELL / 2, ROWS * CELL / 2 + 4, COLS * CELL / 2 - 30, ROWS * CELL + 10, { seed: 3 });
   }
   if (!engine.ready) drawWakeInvite();
@@ -582,11 +572,11 @@ function drawWakeInvite() {
   g.fillStyle = COLOR.mistLight;
   roundRect(g, cx - 220, cy - 46, 440, 92, 10);
   g.fill();
-  annotation(g, 'toque em qualquer lugar para acordar a bancada', cx, cy - 10, { size: 20, align: 'center' });
+  annotation(g, t('canvas.wake'), cx, cy - 10, { size: 20, align: 'center' });
   g.font = `400 14px ${FONT}`;
   g.fillStyle = COLOR.graphite;
   g.textAlign = 'center';
-  g.fillText('use fones ou caixas de som; o volume começa moderado', cx, cy + 20);
+  g.fillText(t('canvas.wakeNote'), cx, cy + 20);
 }
 
 function wrap(txt, maxWidth) {
@@ -657,13 +647,13 @@ function drawHelp() {
     g.fillStyle = COLOR.amber;
     roundRect(g, bx + 20, by + 8, 40, 40, 5);
     g.fill();
-    annotation(g, 'fonte', bx + 40, by + 28, { size: 12, align: 'center' });
-    annotation(g, SIDES.top.label, bx + 40, by - 6, { size: 13, align: 'center' });
-    annotation(g, SIDES.bottom.label, bx + 40, by + 62, { size: 13, align: 'center' });
-    annotation(g, SIDES.left.label, bx + 12, by + 28, { size: 13, align: 'right' });
-    annotation(g, SIDES.right.label, bx + 68, by + 28, { size: 13, align: 'left' });
-    annotation(g, 'o lado onde o modulador encosta', bx + 40, spot.y + 18, { size: 12, align: 'center' });
-    annotation(g, 'cubo no canto: arraste para mover', bx + 40, spot.y + dh - 16, { size: 12, align: 'center' });
+    annotation(g, t('help.source'), bx + 40, by + 28, { size: 12, align: 'center' });
+    annotation(g, t(SIDES.top.label), bx + 40, by - 6, { size: 13, align: 'center' });
+    annotation(g, t(SIDES.bottom.label), bx + 40, by + 62, { size: 13, align: 'center' });
+    annotation(g, t(SIDES.left.label), bx + 12, by + 28, { size: 13, align: 'right' });
+    annotation(g, t(SIDES.right.label), bx + 68, by + 28, { size: 13, align: 'left' });
+    annotation(g, t('help.side'), bx + 40, spot.y + 18, { size: 12, align: 'center' });
+    annotation(g, t('help.grip'), bx + 40, spot.y + dh - 16, { size: 12, align: 'center' });
   }
   g.restore();
 }
@@ -704,7 +694,7 @@ function frame() {
       if (o.channel && !o.floating) o.channel.adjust(workbench.params(o));
     }
   }
-  if (recording) recordLabel.textContent = `parar ${Math.floor(t - recordStart)}s`;
+  if (recording) recordLabel.textContent = t('bar.record.stop', Math.floor(t - recordStart));
   if (loop.state !== shownLoopState) { shownLoopState = loop.state; refreshLoopButton(); }
   draw(dt, t);
   updateLogo();
@@ -716,6 +706,25 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+// ---------- language ----------
+
+const languageSelect = $('#language');
+for (const [code, { name }] of Object.entries(LANGUAGES)) languageSelect.add(new Option(name, code));
+languageSelect.addEventListener('change', () => setLanguage(languageSelect.value));
+
+// refreshes the DOM parts built in code; canvas text follows on the next frame
+function applyLanguage() {
+  languageSelect.value = language();
+  [...modeSelect.options].forEach((o) => { o.text = t(`scale.${o.value}`); });
+  drawer.dataset.drop = t('drawer.drop');
+  buildDrawer({ onPick: pickFromDrawer, onAdd: addNearCenter });
+  refreshLoopButton();
+  if (!recording) recordLabel.textContent = t('bar.record');
+  drawScenes();
+  refreshPopover();
+}
+onLanguageChange(applyLanguage);
+
 // ---------- start ----------
 
 async function start() {
@@ -725,9 +734,8 @@ async function start() {
   // save right away under the current key, so a migrated save is stored in the new format
   if (fromLink) history.replaceState(null, '', location.pathname + location.search);
   if (fromLink || data !== INITIAL) saveLocal(serialize());
-  buildDrawer({ onPick: pickFromDrawer, onAdd: addNearCenter });
+  setLanguage(initialLanguage(), { remember: false });
   resize();
-  refreshLoopButton();
   requestAnimationFrame(frame);
   document.fonts?.ready.then(() => buildDrawer({ onPick: pickFromDrawer, onAdd: addNearCenter }));
 }

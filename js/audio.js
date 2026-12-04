@@ -7,23 +7,6 @@ import { hz, NOTE_NAMES } from './music.js';
 
 export const TIMBRES = ['tocada', 'bell', 'pluck', 'wind', 'drum'];
 
-// Visible labels, still in Portuguese until the interface is translated.
-export const TIMBRE_LABEL = {
-  tocada: 'tocada',
-  bell: 'sino',
-  pluck: 'corda',
-  wind: 'sopro',
-  drum: 'pele',
-};
-
-export const TIMBRE_DESCRIPTION = {
-  tocada: 'o sample original de 2014',
-  bell: 'FM metálico',
-  pluck: 'corda dedilhada',
-  wind: 'sustenta enquanto segura',
-  drum: 'percussão afinada',
-};
-
 const MAX_VOICES = 56;
 
 class Channel {

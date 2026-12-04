@@ -1,15 +1,15 @@
 // Sources: objects that make notes.
-// Visible text (labels, hints, option names) is still Portuguese until the interface is translated.
+// Visible text lives in js/i18n: names and hints come from object.<type>.*, option labels are keys.
 
 import { WorkbenchObject } from './base.js';
 import { COLOR, CUBES, roundRect, text, mix, clamp, TITLE_FONT, block } from '../draw.js';
 import { midiFromDegree, noteName, frets, music, beatAt, BEATS_PER_BAR } from '../music.js';
-import { TIMBRES, TIMBRE_LABEL, TIMBRE_DESCRIPTION } from '../audio.js';
+import { TIMBRES } from '../audio.js';
 
 function timbreOption(obj, list = TIMBRES) {
   return {
-    label: 'timbre',
-    chips: list.map((t) => ({ label: TIMBRE_LABEL[t], value: t, title: TIMBRE_DESCRIPTION[t] })),
+    label: 'option.timbre',
+    chips: list.map((t) => ({ label: `timbre.${t}`, value: t, title: `timbre.${t}.description` })),
     current: () => obj.timbre,
     set: (v) => { obj.timbre = v; },
   };
@@ -17,7 +17,7 @@ function timbreOption(obj, list = TIMBRES) {
 
 const sustains = (timbre) => timbre === 'wind';
 
-const OCTAVE_CHIPS = [{ label: 'grave', value: -1 }, { label: 'média', value: 0 }, { label: 'aguda', value: 1 }];
+const OCTAVE_CHIPS = [{ label: 'octave.low', value: -1 }, { label: 'octave.middle', value: 0 }, { label: 'octave.high', value: 1 }];
 
 // ------------------------------------------------------------------
 // Note: the original button (ButtonSoundObject.swift). One scale degree.
@@ -27,8 +27,6 @@ const OCTAVE_CHIPS = [{ label: 'grave', value: -1 }, { label: 'média', value: 0
 export class Note extends WorkbenchObject {
   static type = 'note';
   static role = 'source';
-  static label = 'nota';
-  static hint = 'segure para soar, deslize para as vizinhas';
 
   constructor(d = {}) {
     super(d);
@@ -80,13 +78,13 @@ export class Note extends WorkbenchObject {
   options() {
     return [
       {
-        label: 'grau da escala',
-        chips: Array.from({ length: 8 }, (_, i) => ({ label: String(i + 1), value: i, title: noteName(midiFromDegree(i)) })),
+        label: 'option.degree',
+        chips: Array.from({ length: 8 }, (_, i) => ({ text: String(i + 1), value: i, titleText: noteName(midiFromDegree(i)) })),
         current: () => this.degree,
         set: (v) => { this.degree = v; },
       },
       {
-        label: 'oitava',
+        label: 'option.octave',
         chips: OCTAVE_CHIPS,
         current: () => this.octave,
         set: (v) => { this.octave = v; },
@@ -115,8 +113,6 @@ export class Sequencer extends WorkbenchObject {
   static w = 4;
   static h = 2;
   static role = 'source';
-  static label = 'esteira';
-  static hint = 'o botão liga no próximo tempo; toque na fita para pôr ou tirar peças, arraste para arranhar';
 
   constructor(d = {}) {
     super(d);
@@ -376,19 +372,19 @@ export class Sequencer extends WorkbenchObject {
   options() {
     return [
       {
-        label: 'movimento',
+        label: 'option.motion',
         actions: [
-          { label: this.playing || this.waiting ? 'parar' : 'tocar', run: () => this.toggle() },
-          { label: 'inverter', run: () => { this.dir *= -1; } },
-          { label: '×2', run: () => { this.speed = Math.min(4, this.speed * 2); } },
-          { label: '÷2', run: () => { this.speed = Math.max(0.25, this.speed / 2); } },
+          { label: this.playing || this.waiting ? 'action.stop' : 'action.play', run: () => this.toggle() },
+          { label: 'action.reverse', run: () => { this.dir *= -1; } },
+          { text: '×2', run: () => { this.speed = Math.min(4, this.speed * 2); } },
+          { text: '÷2', run: () => { this.speed = Math.max(0.25, this.speed / 2); } },
         ],
       },
       {
-        label: 'peças',
+        label: 'option.pieces',
         actions: [
-          { label: 'sortear', run: () => this.randomize() },
-          { label: 'limpar', run: () => { this.pieces = []; } },
+          { label: 'action.randomize', run: () => this.randomize() },
+          { label: 'action.clear', run: () => { this.pieces = []; } },
         ],
       },
       timbreOption(this),
@@ -415,8 +411,6 @@ export class PluckedString extends WorkbenchObject {
   static w = 3;
   static h = 1;
   static role = 'source';
-  static label = 'corda';
-  static hint = 'puxe a corda e solte; deslize a ponte para dobrar a nota';
 
   constructor(d = {}) {
     super(d);
@@ -573,13 +567,13 @@ export class PluckedString extends WorkbenchObject {
   options() {
     return [
       {
-        label: 'material',
-        chips: [{ label: 'nylon', value: 'nylon' }, { label: 'aço', value: 'steel' }],
+        label: 'option.material',
+        chips: [{ label: 'material.nylon', value: 'nylon' }, { label: 'material.steel', value: 'steel' }],
         current: () => this.material,
         set: (v) => { this.material = v; },
       },
       {
-        label: 'oitava',
+        label: 'option.octave',
         chips: OCTAVE_CHIPS,
         current: () => this.octave,
         set: (v) => { this.octave = v; },
@@ -594,15 +588,12 @@ export class PluckedString extends WorkbenchObject {
 // it plays the vertex that hit. Rubbing a finger across the field stirs everything.
 
 const VISCOSITY = { vacuum: 0, water: 0.35, honey: 1.8 };
-const MEDIUM_LABEL = { vacuum: 'vácuo', water: 'água', honey: 'mel' };
 
 export class Collision extends WorkbenchObject {
   static type = 'collision';
   static w = 3;
   static h = 2;
   static role = 'source';
-  static label = 'colisão';
-  static hint = 'toque o vazio para criar triângulos, esfregue para agitar';
 
   constructor(d = {}) {
     super(d);
@@ -818,17 +809,17 @@ export class Collision extends WorkbenchObject {
   options() {
     return [
       {
-        label: 'meio',
-        chips: Object.keys(VISCOSITY).map((v) => ({ label: MEDIUM_LABEL[v], value: v })),
+        label: 'option.medium',
+        chips: Object.keys(VISCOSITY).map((v) => ({ label: `medium.${v}`, value: v })),
         current: () => this.medium,
         set: (v) => { this.medium = v; },
       },
       {
-        label: 'triângulos',
+        label: 'option.triangles',
         actions: [
-          { label: 'sacudir', run: () => this.tris.forEach((t) => { t.vx += (Math.random() - 0.5) * 700; t.vy += (Math.random() - 0.5) * 700; }) },
-          { label: 'mais um', run: () => { if (this.tris.length < 8) this.tris.push(this.newTri(this.cx0 + this.cw / 2, this.cy0 + this.ch / 2)); } },
-          { label: 'menos um', run: () => { this.tris.pop(); } },
+          { label: 'action.shake', run: () => this.tris.forEach((t) => { t.vx += (Math.random() - 0.5) * 700; t.vy += (Math.random() - 0.5) * 700; }) },
+          { label: 'action.addOne', run: () => { if (this.tris.length < 8) this.tris.push(this.newTri(this.cx0 + this.cw / 2, this.cy0 + this.ch / 2)); } },
+          { label: 'action.removeOne', run: () => { this.tris.pop(); } },
         ],
       },
       timbreOption(this),

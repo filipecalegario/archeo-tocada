@@ -5,6 +5,7 @@
 // top = volume, bottom = pitch, left = space, right = brightness.
 
 import { block, COLOR } from '../draw.js';
+import { t } from '../i18n/index.js';
 
 export const CELL = 80; // cell size in logical pixels
 export const COLS = 16;
@@ -23,8 +24,9 @@ export class WorkbenchObject {
   static w = 1;
   static h = 1;
   static role = 'modulator';
-  static label = 'objeto'; // visible name, Portuguese until the interface is translated
-  static hint = '';
+  // visible name and hint, in the active language
+  static get label() { return t(`object.${this.type}.name`); }
+  static get hint() { return t(`object.${this.type}.hint`); }
   static bipolar = false;
 
   constructor(d = {}) {

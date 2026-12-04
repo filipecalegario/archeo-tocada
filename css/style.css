@@ -233,7 +233,7 @@ input[type="number"] {
 }
 .drawer[data-receiving="true"] { background: var(--rust); }
 .drawer[data-receiving="true"]::after {
-  content: "solte para guardar na gaveta";
+  content: attr(data-drop);
   position: absolute;
   inset: 0;
   display: grid;

@@ -6,7 +6,7 @@ It is part of the **archeo** series, revivals of old projects with current web t
 
 Live: https://filipecalegario.github.io/archeo-tocada/
 
-> The interface is currently in Portuguese. Internationalization (English and Portuguese) is the next planned change; see `openspec/changes/`.
+The interface speaks English and Portuguese (Brazil). It follows your browser's language on the first visit; the switch at the end of the top bar changes it at any time, without stopping the music.
 
 ## Run locally
 
@@ -86,12 +86,13 @@ js/draw.js          palette and block drawing
 js/loop.js          gesture loop
 js/storage.js       localStorage and link
 js/ui.js            drawer, options, messages
+js/i18n/            interface languages and t()
 js/objects/         base class, sources.js and modulators.js
 assets/sounds/      the 24 original samples
 openspec/           specs of current behavior and planned changes
 ```
 
-The code is in English; the visible interface text is still Portuguese until the internationalization change lands. Saves and links made before the rename (format version 1, Portuguese ids) are migrated on load by `migrateSave` in `js/storage.js`.
+The code is in English, and every visible text lives in `js/i18n/` (one file per language). Saves and links made before the rename (format version 1, Portuguese ids) are migrated on load by `migrateSave` in `js/storage.js`.
 
 ### Glossary
 

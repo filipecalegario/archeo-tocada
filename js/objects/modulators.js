@@ -1,6 +1,6 @@
 // Modulators: produce a 0..1 value that changes the sources they touch.
 // "bipolar" means the rest position is the middle (0.5): used as pitch, it bends the note up and down.
-// Visible text (labels, hints, option names) is still Portuguese until the interface is translated.
+// Visible text lives in js/i18n: names and hints come from object.<type>.*, option labels are keys.
 
 import { WorkbenchObject } from './base.js';
 import { COLOR, CUBES, roundRect, text, mix, clamp, block } from '../draw.js';
@@ -18,8 +18,6 @@ export class Slider extends WorkbenchObject {
   static type = 'slider';
   static w = 1;
   static h = 3;
-  static label = 'slider';
-  static hint = 'arraste; o meio tem um ímã';
   static bipolar = true;
 
   constructor(d = {}) {
@@ -89,8 +87,6 @@ export class Spring extends WorkbenchObject {
   static type = 'spring';
   static w = 1;
   static h = 3;
-  static label = 'mola';
-  static hint = 'puxe e solte: ela vibra sozinha';
   static bipolar = true;
 
   constructor(d = {}) {
@@ -192,20 +188,20 @@ export class Spring extends WorkbenchObject {
   options() {
     return [
       {
-        label: 'alcance na altura',
-        chips: [{ label: 'vibrato', value: 0.6 }, { label: 'um tom', value: 2 }, { label: 'quinta', value: 7 }, { label: 'oitava', value: 12 }],
+        label: 'option.range',
+        chips: [{ label: 'range.vibrato', value: 0.6 }, { label: 'range.tone', value: 2 }, { label: 'range.fifth', value: 7 }, { label: 'range.octave', value: 12 }],
         current: () => this.range,
         set: (v) => { this.range = v; },
       },
       {
-        label: 'rigidez',
-        chips: [{ label: 'frouxa', value: 0.8 }, { label: 'média', value: 1.8 }, { label: 'dura', value: 4.5 }],
+        label: 'option.stiffness',
+        chips: [{ label: 'stiffness.loose', value: 0.8 }, { label: 'stiffness.medium', value: 1.8 }, { label: 'stiffness.stiff', value: 4.5 }],
         current: () => this.k,
         set: (v) => { this.k = v; },
       },
       {
-        label: 'amortecimento',
-        chips: [{ label: 'quase nenhum', value: 0.04 }, { label: 'pouco', value: 0.25 }, { label: 'muito', value: 1.4 }],
+        label: 'option.damping',
+        chips: [{ label: 'damping.almostNone', value: 0.04 }, { label: 'damping.little', value: 0.25 }, { label: 'damping.lot', value: 1.4 }],
         current: () => this.damping,
         set: (v) => { this.damping = v; },
       },
@@ -221,8 +217,6 @@ export class Wheel extends WorkbenchObject {
   static type = 'wheel';
   static w = 2;
   static h = 2;
-  static label = 'roleta';
-  static hint = 'gire e solte; o centro liga e desliga o atrito';
 
   constructor(d = {}) {
     super(d);
@@ -335,8 +329,6 @@ export class Thermal extends WorkbenchObject {
   static type = 'thermal';
   static w = 2;
   static h = 2;
-  static label = 'térmico';
-  static hint = 'encoste e esquente; mexer o dedo esquenta mais';
 
   constructor(d = {}) {
     super(d);
@@ -437,8 +429,6 @@ export class Goo extends WorkbenchObject {
   static type = 'goo';
   static w = 1;
   static h = 3;
-  static label = 'gosma';
-  static hint = 'estique em qualquer direção e solte';
 
   constructor(d = {}) {
     super(d);

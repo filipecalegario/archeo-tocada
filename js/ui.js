@@ -1,7 +1,9 @@
 // DOM interface: drawer, object popover, notices.
-// Visible text is still Portuguese until the interface is translated.
+// Every visible text goes through t(); option labels from the objects are keys,
+// except chips with a literal "text" (numbers, ×2) or "titleText" (note names).
 
 import { TYPES, FAMILIES } from './objects/index.js';
+import { t } from './i18n/index.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -16,7 +18,7 @@ export function buildDrawer({ onPick, onAdd }) {
     f.className = 'family';
     const name = document.createElement('span');
     name.className = 'family-label';
-    name.textContent = fam.label;
+    name.textContent = t(fam.label);
     f.append(name);
     for (const type of fam.types) {
       const T = TYPES[type];
@@ -63,6 +65,10 @@ export function closePopover() {
 
 export function openPopoverObject() { return current; }
 
+// redraws the open popover, for example after the language changes
+let rerender = null;
+export function refreshPopover() { if (current && rerender) rerender(); }
+
 export function openPopover(obj, cx, cy, { onChange, onRemove }) {
   const pop = $('#popover');
   current = obj;
@@ -72,24 +78,23 @@ export function openPopover(obj, cx, cy, { onChange, onRemove }) {
     const h = document.createElement('h2');
     h.textContent = T.label;
     const p = document.createElement('p');
-    p.textContent = T.hint + (T.role === 'source'
-      ? '. Encoste moduladores: em cima mudam o volume, embaixo a altura, à esquerda o espaço, à direita o brilho.'
-      : '. Encoste numa fonte: o lado onde ela encosta decide o efeito.');
+    p.textContent = `${T.hint}. ${t(T.role === 'source' ? 'popover.sourceHelp' : 'popover.modulatorHelp')}`;
     pop.append(h, p);
     for (const group of obj.options()) {
       const gdiv = document.createElement('div');
       gdiv.className = 'group';
       const gl = document.createElement('div');
       gl.className = 'group-label';
-      gl.textContent = group.label;
+      gl.textContent = t(group.label);
       const chips = document.createElement('div');
       chips.className = 'chips';
       for (const c of group.chips || []) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip';
-        b.textContent = c.label;
-        if (c.title) b.title = c.title;
+        b.textContent = c.text ?? t(c.label);
+        const title = c.titleText ?? (c.title ? t(c.title) : '');
+        if (title) b.title = title;
         b.setAttribute('aria-pressed', String(group.current() === c.value));
         b.addEventListener('click', () => { group.set(c.value); onChange(); render(); });
         chips.append(b);
@@ -98,7 +103,7 @@ export function openPopover(obj, cx, cy, { onChange, onRemove }) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip';
-        b.textContent = a.label;
+        b.textContent = a.text ?? t(a.label);
         b.addEventListener('click', () => { a.run(); onChange(); render(); });
         chips.append(b);
       }
@@ -110,7 +115,7 @@ export function openPopover(obj, cx, cy, { onChange, onRemove }) {
     const rem = document.createElement('button');
     rem.type = 'button';
     rem.className = 'chip danger';
-    rem.textContent = 'guardar na gaveta';
+    rem.textContent = t('popover.putAway');
     rem.addEventListener('click', () => { onRemove(obj); closePopover(); });
     const chips = document.createElement('div');
     chips.className = 'chips';
@@ -118,6 +123,7 @@ export function openPopover(obj, cx, cy, { onChange, onRemove }) {
     end.append(chips);
     pop.append(end);
   };
+  rerender = render;
   render();
   pop.hidden = false;
   const r = pop.getBoundingClientRect();
