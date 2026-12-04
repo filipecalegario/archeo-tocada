@@ -42,4 +42,4 @@ Out of scope: MIDI 2.0 and MPE zones, SysEx, recording MIDI files, and audio rou
 - New module for Web MIDI access and message scheduling; hooks in the audio engine's note path and in link parameter updates.
 - Top bar or a panel for MIDI settings; popover option for the channel.
 - Requires a secure context (localhost or https, already the case on GitHub Pages) and a one time browser permission prompt.
-- Depends on `translate-codebase-to-english` and `add-interface-i18n`, so it is written against English code and localized text.
+- Builds on the archived changes `translate-codebase-to-english` and `add-interface-i18n`: English code and localized text (the `localization` spec).
