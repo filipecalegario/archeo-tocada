@@ -26,7 +26,7 @@ We use [OpenSpec](https://github.com/Fission-AI/OpenSpec) so people and coding a
 - `openspec/specs/` describes how Tocada behaves today, one folder per capability.
 - `openspec/changes/<name>/` holds a proposed change: `proposal.md` (why and what), spec deltas, `design.md` (how) and `tasks.md`.
 
-Install the CLI with `npm install -g @fission-ai/openspec`, then:
+Install the CLI with `npm install -g @fission-ai/openspec`. It collects anonymous usage statistics by default; to opt out, run `openspec config set telemetry.enabled false` or set `OPENSPEC_TELEMETRY=0` in your shell. Then:
 
 ```sh
 openspec list            # changes in progress
