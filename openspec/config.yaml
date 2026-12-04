@@ -1,0 +1,45 @@
+schema: spec-driven
+
+context: |
+  Language: en
+  All artifacts must be written in en.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Project: archeo-tocada, a browser revival of Tocada (BATEBIT, 2014), an iPad app where people
+  build a workbench of sound objects and play it with many fingers at once. It is part of the
+  "archeo" series: revivals of old projects with current web technology. This is an artistic
+  project. The goal is deep sonic and musical exploration that leaves people with musical ideas,
+  so interaction nuance, feel and timing matter as much as features.
+
+  Stack and constraints:
+  - Plain JavaScript ES modules, HTML and CSS. No build step, no bundler, no dependencies,
+    no package.json. Serve locally with `python3 -m http.server`.
+  - Canvas 2D draws the workbench; the DOM holds the surrounding UI (top bar, drawer, popover).
+  - Everything is drawn in code. No images or icon files in the interface (inline SVG in the DOM
+    is fine).
+  - Web Audio API for all sound: the 24 original samples plus synthesized timbres.
+  - Pointer events for true multitouch; every interaction must work with several fingers at once
+    and with a mouse.
+  - Deployed as a static site on GitHub Pages from the main branch root.
+
+  Design language ("Tocada evolved"): amber letters with a diagonal graphite extrusion, from the
+  2014 logo. Every object is an extruded block that sinks into its shadow when pressed and casts
+  a longer shadow when lifted. Palette: mist #E4E6E7, graphite #3D3B3C, amber #FBB040,
+  rust #B5652B, olive #A68F2E, salmon #F6A07E. Fonts: Big Shoulders Display and Recursive.
+
+  Vocabulary: sources make sound (note, sequencer, string, collision area); modulators produce a
+  value (slider, spring, wheel, thermal, goo). A modulator touching a source acts through the
+  side it touches: top volume, bottom pitch, left space (reverb), right brightness (filter).
+
+  Writing style for every artifact, comment, commit and doc: do not use em or en dashes as
+  punctuation, and do not use a spaced hyphen as a dash; prefer commas, colons, parentheses or
+  separate sentences. Keep each Markdown paragraph on a single line.
+
+rules:
+  proposal:
+    - Say how the change affects the playing experience (feel, timing, discoverability), not only what it adds.
+    - State what is out of scope.
+  design:
+    - Respect the stack constraints in the project context (no build, no dependencies, everything drawn).
+  tasks:
+    - Include a manual check in the browser for every interaction the change touches.

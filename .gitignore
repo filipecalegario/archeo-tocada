@@ -1,0 +1,7 @@
+.DS_Store
+
+# Original 2014 material (Swift code and BATEBIT sketches): kept locally as reference, not published
+legacy/
+
+# Local Claude Code settings
+.claude/settings.local.json
