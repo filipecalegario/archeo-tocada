@@ -1,5 +1,7 @@
 # Proposal
 
+> **Status: exploring.** This change is open on purpose: the decisions listed below are still being explored, so it has no specs or tasks yet and `openspec validate --all` reports it as invalid. Specs will be written as each decision is made.
+
 ## Why
 
 Tocada's objects are organic controllers: a spring that keeps vibrating, a wheel that spins down, a belt you can scratch, triangles bouncing in honey. Today their gestures only reach Tocada's own sound engine. Sending them out as MIDI turns the workbench into a playable controller for any synthesizer or DAW on the computer, and receiving MIDI lets external keyboards, knobs and clocks play into the workbench. This widens the musical reach of the instrument without changing its character.
